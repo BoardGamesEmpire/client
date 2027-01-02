@@ -709,7 +709,8 @@ The pages that pin, and this list is where a new one is added:
 - another person's collection, whose footer says that reading the next
   page failed, an action on a list of any length (#540);
 - a plugin's page, whose footer says how its Server switch or its choice of
-  execution mode went (#238, #1267);
+  execution mode went (#238, #1267), and, in a banner of its own, how an
+  answer about a permission did, on a list of any length of them (#237);
 - the review of a plugin before it is installed, a long review whose footer
   holds Install and how the last press went, or says why there is no Install,
   over a button that reads the review again (#236);

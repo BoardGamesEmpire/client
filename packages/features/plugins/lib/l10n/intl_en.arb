@@ -182,10 +182,6 @@
   "@pluginNeedsSettingsNote": {
     "description": "Line on a plugin's screen when it lacks a setting or secret it can't run without."
   },
-  "pluginReviewPendingNote": "A server admin needs to review this plugin's permissions again. The app can't do that yet.",
-  "@pluginReviewPendingNote": {
-    "description": "Line on a plugin's screen when it asks for a permission nobody has reviewed yet."
-  },
   "pluginPendingVersion": "Version {version} is waiting for approval. The app can't approve updates yet.",
   "@pluginPendingVersion": {
     "description": "Line on a plugin's screen when an update of it waits to be approved.",
@@ -289,6 +285,209 @@
   "pluginAddsHeading": "What it adds",
   "@pluginAddsHeading": {
     "description": "Heading over the list of things a plugin adds to the server."
+  },
+  "pluginConsentLoading": "Loading permissions…",
+  "@pluginConsentLoading": {
+    "description": "Said in a plugin's page while its permissions are read."
+  },
+  "pluginConsentLoadFailed": "We couldn't load this plugin's permissions. Check your connection, then try again.",
+  "@pluginConsentLoadFailed": {
+    "description": "Said in a plugin's page when its permissions couldn't be read. Beside it is Try again."
+  },
+  "pluginConsentReviewHeading": "Permissions to review",
+  "@pluginConsentReviewHeading": {
+    "description": "Heading over the permissions a plugin requires and doesn't have."
+  },
+  "pluginConsentReviewIntro": "The plugin requires these permissions. What depends on them stays off until they're allowed.",
+  "@pluginConsentReviewIntro": {
+    "description": "Under the heading Permissions to review."
+  },
+  "pluginConsentSwitchOffInstead": "If you don't want to allow one of these, you can switch the plugin off instead, under Server switch.",
+  "@pluginConsentSwitchOffInstead": {
+    "description": "Beside a review of what a plugin requires of the server, which can't be declined. Server switch is a heading further down the page."
+  },
+  "pluginConsentAccept": "Accept",
+  "@pluginConsentAccept": {
+    "description": "Button that allows every permission listed above it that can be allowed."
+  },
+  "pluginConsentAccepting": "Accepting…",
+  "@pluginConsentAccepting": {
+    "description": "The Accept button while the answer is on its way."
+  },
+  "pluginConsentDecline": "Decline",
+  "@pluginConsentDecline": {
+    "description": "Button beside Accept that turns down what a plugin requires."
+  },
+  "pluginConsentOptionalHeading": "Optional permissions",
+  "@pluginConsentOptionalHeading": {
+    "description": "Heading over the permissions a plugin can do without."
+  },
+  "pluginConsentOptionalIntro": "The plugin works without these. Allow only the ones you want.",
+  "@pluginConsentOptionalIntro": {
+    "description": "Under the heading Optional permissions. Leaving one off is a normal choice."
+  },
+  "pluginConsentKeepAllowing": "Keep allowing",
+  "@pluginConsentKeepAllowing": {
+    "description": "Button that allows again an optional permission whose risk has gone up since it was allowed."
+  },
+  "pluginConsentDontAllow": "Don't allow",
+  "@pluginConsentDontAllow": {
+    "description": "Button that refuses an optional permission whose risk has gone up since it was allowed."
+  },
+  "pluginConsentSaving": "Saving…",
+  "@pluginConsentSaving": {
+    "description": "Said while an answer about an optional permission is on its way."
+  },
+  "pluginConsentOtherHeading": "Other permissions",
+  "@pluginConsentOtherHeading": {
+    "description": "Heading over the permissions of a plugin that need no answer here, where others are listed above."
+  },
+  "pluginConsentAllowed": "Allowed",
+  "@pluginConsentAllowed": {
+    "description": "Where a plugin's permission stands."
+  },
+  "pluginConsentWaiting": "Waiting for an answer",
+  "@pluginConsentWaiting": {
+    "description": "Where a plugin's permission stands: nobody has allowed or refused it."
+  },
+  "pluginConsentRefused": "Not allowed",
+  "@pluginConsentRefused": {
+    "description": "Where a plugin's permission stands: somebody refused it. A normal choice, not an error."
+  },
+  "pluginConsentRiskRaised": "Its risk has gone up since it was allowed",
+  "@pluginConsentRiskRaised": {
+    "description": "Where a plugin's permission stands: it was allowed while it was less risky, so it has to be allowed again."
+  },
+  "pluginConsentUngrantable": "It can't be allowed here. A server admin or a plugin update has to fix it.",
+  "@pluginConsentUngrantable": {
+    "description": "Where a plugin's permission stands: the server can't give it to a plugin."
+  },
+  "pluginConsentElsewhere": "Waiting for a server admin",
+  "@pluginConsentElsewhere": {
+    "description": "Where a plugin's permission stands on a household's or a user's page: a server admin decides it, and hasn't allowed it."
+  },
+  "pluginConsentEachHousehold": "Each household decides",
+  "@pluginConsentEachHousehold": {
+    "description": "Where a plugin's permission stands on the server's page."
+  },
+  "pluginConsentEachUser": "Each user decides",
+  "@pluginConsentEachUser": {
+    "description": "Where a plugin's permission stands on the server's or a household's page."
+  },
+  "pluginConsentOthersDecide": "This app doesn't know who decides",
+  "@pluginConsentOthersDecide": {
+    "description": "Where a plugin's permission stands when an older app can't tell who allows it."
+  },
+  "pluginConsentNeedsNewerApp": "This version of the app can't answer this. Update the app.",
+  "@pluginConsentNeedsNewerApp": {
+    "description": "Under where a plugin's permission stands, when the person could answer for it but this version of the app doesn't know its risk, or why it isn't allowed."
+  },
+  "pluginConsentAllowedOne": "“{reason}” is allowed.",
+  "@pluginConsentAllowedOne": {
+    "description": "Banner after one permission was allowed. The reason is the plugin's own words for why it asks.",
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "pluginConsentRefusedOne": "“{reason}” isn't allowed now.",
+  "@pluginConsentRefusedOne": {
+    "description": "Banner after one optional permission was turned off. The reason is the plugin's own words for why it asks.",
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "pluginConsentAllowedMany": "{count, plural, =1{1 permission is allowed.} other{{count} permissions are allowed.}}",
+  "@pluginConsentAllowedMany": {
+    "description": "Banner after the permissions a plugin requires were allowed.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "pluginConsentNotSaved": "Your answer wasn't saved. This page shows what the server has now.",
+  "@pluginConsentNotSaved": {
+    "description": "Banner when an answer about a plugin's permissions didn't take effect."
+  },
+  "pluginCriticalConfirmTitle": "Allow Critical access?",
+  "@pluginCriticalConfirmTitle": {
+    "description": "Title of the dialog that asks before a plugin is allowed Critical permissions. Critical is the highest risk level."
+  },
+  "pluginCriticalConfirmBody": "These do the most harm if a plugin misuses them. Allow them only if you trust this plugin.",
+  "@pluginCriticalConfirmBody": {
+    "description": "In the dialog that asks before a plugin is allowed Critical permissions, above their list."
+  },
+  "pluginCriticalConfirmAction": "Allow",
+  "@pluginCriticalConfirmAction": {
+    "description": "The button of that dialog that allows them."
+  },
+  "pluginFeatureOn": "On",
+  "@pluginFeatureOn": {
+    "description": "Where one feature of a plugin stands."
+  },
+  "pluginFeatureOff": "Off",
+  "@pluginFeatureOff": {
+    "description": "Where one feature of a plugin stands, when the app can't tell why."
+  },
+  "pluginFeatureOffRefused": "Off: “{reason}” isn't allowed",
+  "@pluginFeatureOffRefused": {
+    "description": "Why a feature of a plugin is off: somebody refused a permission it needs. The reason is the plugin's own words for why it asks.",
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "pluginFeatureOffWaiting": "Off: “{reason}” is waiting for an answer",
+  "@pluginFeatureOffWaiting": {
+    "description": "Why a feature of a plugin is off: nobody has answered for a permission it needs.",
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "pluginFeatureOffUngrantable": "Off: “{reason}” can't be allowed here",
+  "@pluginFeatureOffUngrantable": {
+    "description": "Why a feature of a plugin is off: the server can't give the plugin a permission it needs.",
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "pluginFeatureOffElsewhere": "Off: a server admin decides about “{reason}”",
+  "@pluginFeatureOffElsewhere": {
+    "description": "Why a feature of a plugin is off, on a household's or a user's page: a permission it needs is a server admin's to allow.",
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "pluginFeatureOffSwitchedOff": "Off: the plugin is switched off",
+  "@pluginFeatureOffSwitchedOff": {
+    "description": "Why a feature of a plugin is off although its permissions are allowed."
+  },
+  "pluginFeatureOffNeedsSettings": "Off: the plugin needs settings",
+  "@pluginFeatureOffNeedsSettings": {
+    "description": "Why a feature of a plugin is off although its permissions are allowed."
+  },
+  "pluginFeatureOffUnavailable": "Off: the plugin can't run",
+  "@pluginFeatureOffUnavailable": {
+    "description": "Why a feature of a plugin is off although its permissions are allowed."
+  },
+  "pluginFeatureOffNotRunning": "Off: the plugin isn't running",
+  "@pluginFeatureOffNotRunning": {
+    "description": "Why a feature of a plugin is off although its permissions are allowed: the page says above that the switched-on plugin isn't running."
+  },
+  "pluginFeaturePerUnit": "Each household or user also decides for itself.",
+  "@pluginFeaturePerUnit": {
+    "description": "Added where a feature of a plugin needs a permission that each household or user allows for itself."
   },
   "pluginDetailLoading": "Loading the plugin…",
   "@pluginDetailLoading": {

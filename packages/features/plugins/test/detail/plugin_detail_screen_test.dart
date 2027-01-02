@@ -16,6 +16,7 @@ import 'package:ui_tokens/ui_tokens.dart';
 import '../support/connectivity.dart';
 import '../support/fake_plugin_remote.dart';
 import '../support/fake_plugin_unit_remote.dart';
+import '../support/plugin_consent.dart';
 import '../support/plugin_settings.dart';
 
 void main() {
@@ -45,6 +46,9 @@ void main() {
     PluginUnitRemoteDataSource? units,
     bool settle = true,
   }) async {
+    // For a test that then makes the view taller, which the binding would
+    // leave to the next one.
+    addTearDown(tester.view.reset);
     await tester.pumpWidget(
       MaterialApp(
         theme: theme ?? BgeTheme.light(),
@@ -155,7 +159,6 @@ void main() {
     expect(find.text('Switched on'), findsOneWidget);
     expect(find.textContaining('Restart required'), findsNothing);
     expect(find.textContaining('needs settings'), findsNothing);
-    expect(find.textContaining('review this plugin'), findsNothing);
     expect(find.textContaining('waiting for approval'), findsNothing);
     expect(find.textContaining('Each household'), findsNothing);
     expect(find.text('What it adds'), findsNothing);
@@ -177,9 +180,6 @@ void main() {
     await pumpScreen(tester);
 
     const settings = 'This plugin needs settings before it can run.';
-    const review =
-        "A server admin needs to review this plugin's permissions again. The "
-        "app can't do that yet.";
     const pending =
         "Version 1.3.0 is waiting for approval. The app can't approve updates "
         'yet.';
@@ -187,7 +187,6 @@ void main() {
       'Waiting for a review',
       "Restart required: the server's API process",
       settings,
-      review,
       pending,
       'Each household also switches this plugin on for itself.',
     ]) {
@@ -209,9 +208,13 @@ void main() {
     late FakePluginUnitRemote units;
     final row = find.byKey(PluginDetailScreen.settingsKey);
 
+    Iterable<String> settingsReads() =>
+        units.calls.where((call) => call.startsWith('fetchSettings'));
+
     setUp(() {
       server = plugin('bgg');
       units = FakePluginUnitRemote()..onFetch = (() async => pluginSettings());
+      ConsentServer([]).attach(units);
       opened.clear();
     });
 
@@ -234,7 +237,7 @@ void main() {
 
       await pumpScreen(tester, units: units);
 
-      expect(units.calls, ['fetchSettings(bgg)']);
+      expect(settingsReads(), ['fetchSettings(bgg)']);
       expect(row, findsNothing);
     });
 
@@ -251,13 +254,13 @@ void main() {
       access.current = const CallerAccess.unknown();
       await pumpScreen(tester, units: units);
       expect(row, findsNothing);
-      expect(units.calls, isEmpty);
+      expect(settingsReads(), isEmpty);
 
       access.current = pluginAccess();
       await tester.pumpAndSettle();
 
       expect(row, findsOneWidget);
-      expect(units.calls, ['fetchSettings(bgg)']);
+      expect(settingsReads(), ['fetchSettings(bgg)']);
     });
 
     testWidgets('a caller who only reads plugins has no row, and no read', (
@@ -268,7 +271,7 @@ void main() {
       await pumpScreen(tester, units: units);
 
       expect(row, findsNothing);
-      expect(units.calls, isEmpty);
+      expect(settingsReads(), isEmpty);
     });
 
     testWidgets('a plugin switched on without its settings says so above the '
@@ -1326,6 +1329,624 @@ void main() {
 
       expect(FocusManager.instance.primaryFocus, headingNodeOf(tester));
     });
+  });
+
+  group('what it asks of the server (#237)', () {
+    late FakePluginUnitRemote units;
+    late ConsentServer consent;
+
+    final accept = find.byKey(const Key('plugin_consent.accept'));
+    final choice = find.byKey(const Key('plugin_consent.switch.choice'));
+    final modeButton = find.byKey(PluginDetailScreen.modeKey);
+    final answer = find.byKey(PluginDetailScreen.consentOutcomeKey);
+
+    setUp(() {
+      server = plugin('bgg', state: PluginUnitState.reviewPending);
+      consent = ConsentServer([
+        requested('asked'),
+        requested('choice', required: false),
+      ])..state = PluginUnitState.reviewPending;
+      units = FakePluginUnitRemote()..onFetch = (() async => null);
+      consent.attach(units);
+    });
+
+    /// The screen, whole: what it asks for is a long page, and a finder skips
+    /// what is below the fold.
+    Future<void> pumpPage(WidgetTester tester) async {
+      await pumpScreen(tester, units: units);
+      await useWholePage(tester);
+    }
+
+    Iterable<String> consentReads() =>
+        units.calls.where((call) => call.startsWith('fetchConsent'));
+
+    Future<void> press(WidgetTester tester, Finder control) async {
+      await tester.ensureVisible(control);
+      await tester.pumpAndSettle();
+      await tester.tap(control);
+      await tester.pumpAndSettle();
+    }
+
+    Finder answered(String text) =>
+        find.descendant(of: answer, matching: find.text(text));
+
+    testWidgets('a server review says the plugin can be switched off instead, '
+        'above the switch', (tester) async {
+      await pumpPage(tester);
+
+      final note = find.textContaining('you can switch the plugin off instead');
+      expect(note, findsOneWidget);
+      expect(find.text('Decline'), findsNothing);
+      expect(
+        tester.getTopLeft(note).dy,
+        lessThan(tester.getTopLeft(switchButton).dy),
+      );
+    });
+
+    testWidgets('one that is switched off already does not', (tester) async {
+      server = plugin('bgg', enabled: false);
+
+      await pumpPage(tester);
+
+      expect(accept, findsOneWidget);
+      expect(find.textContaining('switch the plugin off'), findsNothing);
+    });
+
+    testWidgets('accepting says what came of it, reads the plugin again and '
+        'hands focus to the banner', (tester) async {
+      await pumpPage(tester);
+      await tester.ensureVisible(accept);
+      buttonNode(tester, accept).requestFocus();
+      await tester.pumpAndSettle();
+      units.onReview = (answers) async {
+        consent.record(answers);
+        server = plugin('bgg');
+      };
+      remote.calls.clear();
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+
+      expect(accept, findsNothing);
+      expect(answered('“Reason for asked” is allowed.'), findsOneWidget);
+      expect(remote.calls, ['fetchOne(bgg)']);
+      expect(find.text('Switched on'), findsOneWidget);
+      final dismiss = find.descendant(
+        of: answer,
+        matching: find.byType(TextButton),
+      );
+      expect(buttonNode(tester, dismiss).hasPrimaryFocus, isTrue);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(answer, findsNothing);
+      expect(buttonNode(tester, switchButton).hasPrimaryFocus, isTrue);
+    });
+
+    for (final (name, fail, words) in [
+      (
+        'out of date',
+        PluginRefusalCode.consentStale,
+        'This plugin changed while you were reading. Check it and choose '
+            'again.',
+      ),
+      (
+        'for a permission that became ungrantable',
+        PluginRefusalCode.consentUngrantable,
+        "A permission can't be allowed here. A server admin or a plugin "
+            'update has to fix it.',
+      ),
+    ]) {
+      testWidgets('an answer $name says so', (tester) async {
+        units.onToggle = (_) async => throw PluginRefusedException(
+          PluginRefusal(code: fail),
+          statusCode: 409,
+        );
+        await pumpPage(tester);
+
+        await press(tester, choice);
+
+        expect(answered(words), findsOneWidget);
+      });
+    }
+
+    testWidgets('a lost answer that was not recorded says so', (tester) async {
+      units.onToggle = (_) async => throw unreachable();
+      await pumpPage(tester);
+
+      await press(tester, choice);
+
+      expect(answer, findsOneWidget);
+      expect(
+        answered(
+          "Your answer wasn't saved. This page shows what the server has now.",
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('an answer the role may not give says so and asks access '
+        'again', (tester) async {
+      units.onToggle = (_) async => throw forbidden();
+      await pumpPage(tester);
+      final before = access.refreshCount;
+
+      await press(tester, choice);
+
+      expect(answered("Your role can't change plugins."), findsOneWidget);
+      expect(access.refreshCount, before + 1);
+    });
+
+    testWidgets('an answer to a plugin that is gone shows that it is', (
+      tester,
+    ) async {
+      const gone = PluginNotFoundException('gone', statusCode: 404);
+      units.onToggle = (_) async {
+        remote.onFetchOne = (_) async => throw gone;
+        throw gone;
+      };
+      await pumpPage(tester);
+
+      await press(tester, choice);
+
+      expect(find.byKey(PluginDetailScreen.goneKey), findsOneWidget);
+    });
+
+    testWidgets('an answer on its way disables the switch and the mode, which '
+        'keep focus', (tester) async {
+      final sent = Completer<void>();
+      units.onToggle = (_) => sent.future;
+      await pumpPage(tester);
+      await focusSwitch(tester);
+
+      await tester.ensureVisible(choice);
+      await tester.pumpAndSettle();
+      await tester.tap(choice);
+      await tester.pump();
+      await tester.pump();
+
+      expect(tester.widget<ButtonStyleButton>(switchButton).onPressed, isNull);
+      expect(tester.widget<ButtonStyleButton>(modeButton).onPressed, isNull);
+
+      sent.complete();
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<ButtonStyleButton>(switchButton).onPressed,
+        isNotNull,
+      );
+      expect(buttonNode(tester, switchButton).hasPrimaryFocus, isTrue);
+    });
+
+    testWidgets('a switch on its way disables the answers, and has the '
+        'permissions read again once it settles', (tester) async {
+      server = plugin('bgg', enabled: false);
+      consent
+        ..state = PluginUnitState.off
+        ..served = false
+        ..features = [featureState('sync')];
+      final sent = Completer<void>();
+      remote.onSetEnabled = (_, {required enabled}) async {
+        await sent.future;
+        server = plugin('bgg');
+        consent
+          ..state = PluginUnitState.on
+          ..served = true;
+      };
+      await pumpPage(tester);
+      expect(find.text('Off: the plugin is switched off'), findsOneWidget);
+      units.calls.clear();
+
+      await tester.ensureVisible(switchButton);
+      await tester.pumpAndSettle();
+      await tester.tap(switchButton);
+      await tester.pump();
+      await tester.pump();
+      expect(tester.widget<ButtonStyleButton>(accept).onPressed, isNull);
+      expect(tester.widget<SwitchListTile>(choice).onChanged, isNull);
+      expect(consentReads(), isEmpty);
+
+      sent.complete();
+      await tester.pumpAndSettle();
+      expect(tester.widget<ButtonStyleButton>(accept).onPressed, isNotNull);
+      expect(consentReads(), hasLength(1));
+      expect(find.text('On'), findsOneWidget);
+    });
+
+    testWidgets('an answer that takes its control hands focus to its own '
+        'banner, not the one for the switch', (tester) async {
+      await pumpPage(tester);
+      await pressSwitch(tester, confirm: 'Switch off');
+      await tester.ensureVisible(accept);
+      buttonNode(tester, accept).requestFocus();
+      await tester.pumpAndSettle();
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+
+      expect(outcome, findsOneWidget);
+      final dismiss = find.descendant(
+        of: answer,
+        matching: find.byType(TextButton),
+      );
+      expect(buttonNode(tester, dismiss).hasPrimaryFocus, isTrue);
+    });
+
+    testWidgets('each banner is dismissed on its own', (tester) async {
+      await pumpPage(tester);
+      await press(tester, choice);
+      await pressSwitch(tester, confirm: 'Switch off');
+      expect(outcome, findsOneWidget);
+      expect(answer, findsOneWidget);
+
+      await press(
+        tester,
+        find.descendant(of: outcome, matching: find.text('Dismiss')),
+      );
+
+      expect(outcome, findsNothing);
+      expect(answer, findsOneWidget);
+    });
+
+    testWidgets('permissions that could not be read leave the rest of the '
+        'page, and are read again on request', (tester) async {
+      server = plugin(
+        'bgg',
+        features: [
+          const PluginFeature(
+            name: 'sync',
+            displayName: 'Sync',
+            description: 'Keeps games up to date',
+          ),
+        ],
+      );
+      units.onFetchConsent = () async => throw unreachable();
+      await pumpPage(tester);
+      final retry = find.byKey(const Key('plugin_consent.retry'));
+      expect(switchButton, findsOneWidget);
+      expect(find.text('Keeps games up to date'), findsOneWidget);
+
+      consent.attach(units);
+      await tester.ensureVisible(retry);
+      buttonNode(tester, retry).requestFocus();
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+
+      expect(accept, findsOneWidget);
+      expect(buttonNode(tester, switchButton).hasPrimaryFocus, isTrue);
+    });
+
+    testWidgets('trying a failed page again reads them again too', (
+      tester,
+    ) async {
+      remote.onFetchOne = (_) async => throw unreachable();
+      units.onFetchConsent = () async => throw unreachable();
+      await pumpPage(tester);
+
+      remote.onFetchOne = (_) async => server;
+      consent.attach(units);
+      await tester.tap(find.text('Try again'));
+      await tester.pumpAndSettle();
+
+      expect(accept, findsOneWidget);
+    });
+
+    group('the two reads', () {
+      int reads(String route) =>
+          units.calls.where((call) => call.startsWith(route)).length;
+
+      /// Runs the page well past every answer, however often it asks.
+      Future<void> runOn(WidgetTester tester) async {
+        for (var i = 0; i < 100; i++) {
+          await tester.pump(const Duration(milliseconds: 10));
+        }
+        await useWholePage(tester);
+      }
+
+      /// Answers each read after as long as is given, with [fails] or else
+      /// what the server holds.
+      void answering({
+        required int plugin,
+        required int permissions,
+        PluginRemoteException? pluginFails,
+        PluginRemoteException? permissionsFail,
+      }) {
+        Future<T> after<T>(
+          int milliseconds,
+          PluginRemoteException? error,
+          T Function() answer,
+        ) async {
+          await Future<void>.delayed(Duration(milliseconds: milliseconds));
+          if (error != null) throw error;
+          return answer();
+        }
+
+        remote.onFetchOne = (_) => after(plugin, pluginFails, () => server);
+        units
+          ..onFetchConsent = (() =>
+              after(permissions, permissionsFail, () => consent.surface))
+          ..onFetchFeatures = () =>
+              after(permissions, permissionsFail, () => consent.unitFeatures);
+      }
+
+      for (final (name, error, key) in <(String, PluginRemoteException, Key)>[
+        (
+          '404',
+          const PluginNotFoundException('gone', statusCode: 404),
+          PluginDetailScreen.goneKey,
+        ),
+        (
+          '410',
+          const PluginUninstalledException('gone', statusCode: 410),
+          PluginDetailScreen.goneKey,
+        ),
+        ('403', forbidden(), PluginDetailScreen.deniedKey),
+        ('no connection', unreachable(), PluginDetailScreen.errorKey),
+      ]) {
+        for (final (order, plugin, permissions) in [
+          ('the plugin first', 50, 60),
+          ('both at once', 50, 50),
+          ('the permissions first', 60, 50),
+        ]) {
+          testWidgets('opening on a $name, $order, reads each once', (
+            tester,
+          ) async {
+            answering(
+              plugin: plugin,
+              permissions: permissions,
+              pluginFails: error,
+              permissionsFail: error,
+            );
+
+            await pumpScreen(tester, units: units, settle: false);
+            await runOn(tester);
+
+            expect(find.byKey(key), findsOneWidget);
+            expect(remote.calls, hasLength(1));
+            expect(reads('fetchConsent'), 1);
+            expect(reads('fetchFeatures'), 1);
+          });
+        }
+      }
+
+      for (final (name, error) in <(String, PluginRemoteException)>[
+        ('404', const PluginNotFoundException('gone', statusCode: 404)),
+        ('403', forbidden()),
+      ]) {
+        testWidgets('a $name for the permissions alone has the plugin read at '
+            'most once more, its settings failing too', (tester) async {
+          answering(plugin: 50, permissions: 60, permissionsFail: error);
+          units.onFetch = () async => throw error;
+
+          await pumpScreen(tester, units: units, settle: false);
+          await runOn(tester);
+
+          expect(switchButton, findsOneWidget);
+          expect(remote.calls, hasLength(2));
+          expect(reads('fetchConsent'), 1);
+        });
+
+        testWidgets('a $name for the plugin alone reads each once', (
+          tester,
+        ) async {
+          answering(plugin: 50, permissions: 60, pluginFails: error);
+
+          await pumpScreen(tester, units: units, settle: false);
+          await runOn(tester);
+
+          expect(remote.calls, hasLength(1));
+          expect(reads('fetchConsent'), 1);
+        });
+      }
+
+      testWidgets('Try again reads each once more', (tester) async {
+        answering(
+          plugin: 50,
+          permissions: 60,
+          pluginFails: unreachable(),
+          permissionsFail: unreachable(),
+        );
+        await pumpScreen(tester, units: units, settle: false);
+        await runOn(tester);
+
+        answering(plugin: 50, permissions: 60);
+        await tester.tap(find.text('Try again'));
+        await runOn(tester);
+
+        expect(switchButton, findsOneWidget);
+        expect(find.text('Permissions to review'), findsOneWidget);
+        expect(remote.calls, hasLength(2));
+        expect(reads('fetchConsent'), 2);
+      });
+
+      testWidgets('access that rises after a refusal reads each once more', (
+        tester,
+      ) async {
+        access.current = pluginAccess(read: AccessExtent.none);
+        answering(
+          plugin: 50,
+          permissions: 60,
+          pluginFails: forbidden(),
+          permissionsFail: forbidden(),
+        );
+        await pumpScreen(tester, units: units, settle: false);
+        await runOn(tester);
+        expect(find.byKey(PluginDetailScreen.deniedKey), findsOneWidget);
+
+        answering(plugin: 50, permissions: 60);
+        access.current = pluginAccess();
+        await runOn(tester);
+
+        expect(find.text('Permissions to review'), findsOneWidget);
+        expect(remote.calls, hasLength(2));
+        expect(reads('fetchConsent'), 2);
+      });
+
+      testWidgets('a page that loses access reads them again when it has it '
+          'back', (tester) async {
+        await pumpPage(tester);
+        remote.onFetchOne = (_) async => throw forbidden();
+        await press(tester, choice);
+        expect(find.byKey(PluginDetailScreen.deniedKey), findsOneWidget);
+        access.current = pluginAccess(read: AccessExtent.none);
+        await tester.pumpAndSettle();
+
+        remote.onFetchOne = (_) async => server;
+        consent.record([
+          const PluginConsentAnswer(
+            slug: 'asked',
+            granted: true,
+            shownRisk: RiskLevel.low,
+          ),
+        ]);
+        access.current = pluginAccess();
+        await tester.pumpAndSettle();
+
+        expect(switchButton, findsOneWidget);
+        expect(accept, findsNothing);
+      });
+    });
+
+    testWidgets('a manifest the server cannot read is said once, and not put '
+        'down to the connection', (tester) async {
+      server = plugin('bgg', manifestUnreadable: true);
+      units
+        ..onFetchConsent = (() async =>
+            throw const PluginTransientException('broken', statusCode: 500))
+        ..onFetchFeatures = () async =>
+            throw const PluginTransientException('broken', statusCode: 500);
+
+      await pumpPage(tester);
+
+      expect(
+        find.text("The server can't read this plugin's manifest."),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Check your connection'), findsNothing);
+      expect(find.byKey(const Key('plugin_consent.retry')), findsNothing);
+    });
+
+    testWidgets('a plugin that is not running has no feature on', (
+      tester,
+    ) async {
+      server = plugin('bgg', notRunning: [notRunningIn(PluginProcessRole.api)]);
+      consent
+        ..permissions = []
+        ..features = [featureState('sync')];
+
+      await pumpPage(tester);
+
+      expect(find.text("Off: the plugin isn't running"), findsOneWidget);
+      expect(find.text('On'), findsNothing);
+    });
+
+    testWidgets('a caller who only reads plugins sees them with no control', (
+      tester,
+    ) async {
+      access.current = pluginAccess(manage: AccessExtent.none);
+
+      await pumpPage(tester);
+
+      expect(find.text('asked'), findsOneWidget);
+      expect(find.text('choice'), findsOneWidget);
+      expect(accept, findsNothing);
+      expect(choice, findsNothing);
+      expect(find.textContaining('switch the plugin off'), findsNothing);
+    });
+
+    testWidgets('focus on an answer that access takes goes to the heading', (
+      tester,
+    ) async {
+      await pumpPage(tester);
+      await tester.ensureVisible(choice);
+      tester.widget<SwitchListTile>(choice).focusNode!.requestFocus();
+      await tester.pumpAndSettle();
+
+      access.current = pluginAccess(manage: AccessExtent.none);
+      await tester.pumpAndSettle();
+
+      expect(headingNodeOf(tester).hasPrimaryFocus, isTrue);
+    });
+
+    testWidgets('they are read again when the page comes back into view', (
+      tester,
+    ) async {
+      await pumpPage(tester);
+      units.calls.clear();
+      final navigator = tester.state<NavigatorState>(find.byType(Navigator))
+        ..push(MaterialPageRoute<void>(builder: (_) => const Scaffold()));
+      await tester.pumpAndSettle();
+
+      navigator.pop();
+      await tester.pumpAndSettle();
+
+      expect(consentReads(), hasLength(1));
+    });
+
+    testWidgets('an answer that lands after the page closes changes nothing', (
+      tester,
+    ) async {
+      final sent = Completer<void>();
+      units.onToggle = (_) => sent.future;
+      await pumpPage(tester);
+      await tester.ensureVisible(choice);
+      await tester.pumpAndSettle();
+      await tester.tap(choice);
+      await tester.pump();
+      remote.calls.clear();
+
+      await tester.pumpWidget(const SizedBox());
+      sent.complete();
+      await tester.pumpAndSettle();
+
+      expect(remote.calls, isEmpty);
+    });
+
+    for (final offline in [false, true]) {
+      auditScreen(
+        'the page with every kind of permission${offline ? ', offline' : ''}',
+        pump: (tester, theme) {
+          consent
+            ..permissions = [
+              requested('asked', reason: 'Reads the games in your collection'),
+              requested('broken', grantable: false, risk: RiskLevel.critical),
+              requested('raised', required: false, staleRisk: true),
+              requested('choice', required: false),
+              requested('allowed', decision: PluginConsentDecision.granted),
+            ]
+            ..features = [
+              featureState('sync', active: false, blocking: ['asked']),
+              featureState('search', perUnit: ['choice']),
+            ];
+          final notifier = ValueNotifier(offline);
+          addTearDown(notifier.dispose);
+          return pumpScreen(
+            tester,
+            theme: theme,
+            offline: notifier,
+            units: units,
+          );
+        },
+        arrange: (tester) async {
+          await useWholePage(tester);
+          expect(accept, findsOneWidget);
+          expect(choice, findsOneWidget);
+        },
+      );
+    }
+
+    auditScreen(
+      'the page with a banner for the switch and one for an answer',
+      pump: (tester, theme) => pumpScreen(tester, theme: theme, units: units),
+      arrange: (tester) async {
+        await useWholePage(tester);
+        await tester.tap(choice);
+        await tester.pumpAndSettle();
+        await pressSwitch(tester, confirm: 'Switch off');
+        expect(outcome, findsOneWidget);
+        expect(answer, findsOneWidget);
+      },
+    );
   });
 
   group('not running (#1267)', () {
