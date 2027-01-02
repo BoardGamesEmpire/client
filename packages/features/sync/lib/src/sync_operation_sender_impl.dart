@@ -152,6 +152,11 @@ class SyncOperationSenderImpl implements SyncOperationSender {
         final stored = await _queue.getEntry(entryId);
         if (stored == null) return _notClaimed(entryId, operation);
         return _claimOrHold(stored, endedBefore);
+      case SaveHomeLayoutOperation():
+        if (!await _queue.claim(entryId)) {
+          return _notClaimed(entryId, operation);
+        }
+        return _dispatch(entryId, operation);
     }
   }
 
@@ -304,6 +309,14 @@ class SyncOperationSenderImpl implements SyncOperationSender {
       RestoreExcludedGameOperation() => _restoreExcludedGame(
         entryId,
         operation,
+      ),
+      // Nothing queues one yet (#1371).
+      SaveHomeLayoutOperation() => _record(
+        entryId,
+        SyncFailed(
+          SyncFailure.invalidOp,
+          UnsupportedError('home layout changes are not sent yet'),
+        ),
       ),
     };
     _report(entryId, operation, delivery);
@@ -1179,6 +1192,7 @@ class SyncOperationSenderImpl implements SyncOperationSender {
       SetCollectionSharingOperation() => SetCollectionSharingOperation.type,
       ExcludeGameOperation() => ExcludeGameOperation.type,
       RestoreExcludedGameOperation() => RestoreExcludedGameOperation.type,
+      SaveHomeLayoutOperation() => SaveHomeLayoutOperation.type,
     },
   };
 }

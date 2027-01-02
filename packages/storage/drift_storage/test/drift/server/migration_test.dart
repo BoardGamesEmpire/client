@@ -36,6 +36,7 @@ import 'generated/schema_v30.dart' as v30;
 import 'generated/schema_v31.dart' as v31;
 import 'generated/schema_v32.dart' as v32;
 import 'generated/schema_v33.dart' as v33;
+import 'generated/schema_v34.dart' as v34;
 import 'generated/schema_v4.dart' as v4;
 import 'generated/schema_v5.dart' as v5;
 import 'generated/schema_v6.dart' as v6;
@@ -3277,6 +3278,34 @@ void main() {
 
     final left = await db.select(db.collectionCopiesTable).get();
     expect(left.map((copy) => copy.id), ['copy_of_gc_v20_2']);
+  });
+
+  // Data-integrity coverage for v33 → v34 (#1371): the step creates
+  // `home_layout_sync` empty. A layout saved on the device stays as it was,
+  // and the empty table beside it is what says the server never heard of it.
+  test('v33 to v34 creates home_layout_sync empty, and keeps a saved home '
+      'layout', () async {
+    const entries =
+        '[{"id":"core.stats","hidden":true},'
+        '{"id":"core.shelf_1","hidden":false,"settings":{"count":5}}]';
+
+    await verifier.testWithDataIntegrity(
+      oldVersion: 33,
+      newVersion: 34,
+      createOld: v33.DatabaseAtV33.new,
+      createNew: v34.DatabaseAtV34.new,
+      openTestedDatabase: ServerDatabase.new,
+      createItems: (batch, oldDb) => batch.insert(
+        oldDb.homeLayouts,
+        const v33.HomeLayoutsData(userId: 'user_v33_1', entries: entries),
+      ),
+      validateItems: (newDb) async {
+        expect(await newDb.select(newDb.homeLayoutSync).get(), isEmpty);
+        expect(await newDb.select(newDb.homeLayouts).get(), const [
+          v34.HomeLayoutsData(userId: 'user_v33_1', entries: entries),
+        ]);
+      },
+    );
   });
 }
 

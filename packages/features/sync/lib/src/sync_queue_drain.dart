@@ -786,6 +786,7 @@ class _Snapshot {
     SetCollectionSharingOperation() ||
     ExcludeGameOperation() ||
     RestoreExcludedGameOperation() ||
+    SaveHomeLayoutOperation() ||
     null => false,
   };
 
@@ -818,7 +819,8 @@ class _Snapshot {
   /// moves it to the server's id, so the pass reads it again after one. A
   /// household's collection sharing changes share one key, their record
   /// ([SetCollectionSharingOperation.recordIdFor]), so the last one made is
-  /// the last one the server hears.
+  /// the last one the server hears. So do the user's home layout changes
+  /// (#1371).
   static String _targetOf(SyncOperation op) => switch (op) {
     AddToCollectionOperation() ||
     UpdateCollectionOperation() ||
@@ -829,7 +831,8 @@ class _Snapshot {
     RestoreExcludedGameOperation() => 'collection:${op.collectionEntryId}',
     CreateHouseholdOperation(:final localId) => 'household:$localId',
     CreateEventOperation(:final localId) => 'event:$localId',
-    SetCollectionSharingOperation(:final recordId) => recordId,
+    SetCollectionSharingOperation(:final recordId) ||
+    SaveHomeLayoutOperation(:final recordId) => recordId,
   };
 }
 

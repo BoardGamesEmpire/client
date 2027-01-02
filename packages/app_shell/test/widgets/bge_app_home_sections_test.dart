@@ -273,7 +273,7 @@ class _Events implements EventRepository {
 /// A user's saved Home layout (#1369). Each watcher hears what is stored,
 /// unless it hasn't answered yet, then each change; [answer] says it for the
 /// first time or anew. `write` and `clear` store at once.
-class _HomeLayouts implements HomeLayoutRepository {
+class _HomeLayouts extends Fake implements HomeLayoutRepository {
   _HomeLayouts([this._stored]) : _answered = true;
 
   /// A store that hasn't said what it holds yet.
@@ -293,7 +293,7 @@ class _HomeLayouts implements HomeLayoutRepository {
   }
 
   @override
-  Stream<HomeLayout?> watch() async* {
+  Stream<HomeLayout?> watchOwn() async* {
     watches++;
     if (_answered) yield _stored;
     yield* _changes.stream;
@@ -314,9 +314,9 @@ class _HomeLayouts implements HomeLayoutRepository {
 }
 
 /// A layout store whose read fails.
-class _FailingHomeLayouts implements HomeLayoutRepository {
+class _FailingHomeLayouts extends Fake implements HomeLayoutRepository {
   @override
-  Stream<HomeLayout?> watch() =>
+  Stream<HomeLayout?> watchOwn() =>
       Stream.error(StateError('the layout could not be read'));
 
   @override

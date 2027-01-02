@@ -161,6 +161,8 @@ class SyncRecovery {
             'excluded games',
           );
         }
+      case SaveHomeLayoutOperation():
+        await _queue.discardStuck(entryId);
     }
   }
 
@@ -280,6 +282,10 @@ class SyncRecovery {
           household: await _householdNameOf(householdId),
           reason: reason,
         ),
+      SaveHomeLayoutOperation() => StuckSyncOp(
+        entryId: entry.id,
+        kind: StuckSyncOpKind.unreadable,
+      ),
     };
   }
 

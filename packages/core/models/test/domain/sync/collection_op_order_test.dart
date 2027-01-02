@@ -26,6 +26,7 @@ const _sharing = SetCollectionSharingOperation(
   householdId: 'h1',
   collectionSharing: false,
 );
+const _homeLayout = SaveHomeLayoutOperation(null);
 
 RemoveCopyOperation _copyRemoval(String copyId) => RemoveCopyOperation(
   collectionId: 'gc',
@@ -144,6 +145,15 @@ void main() {
       expect(_sharing.collectionEntryId, isNull);
     });
 
+    test('nor does a home layout change (#1371)', () {
+      expect(
+        holdOfLast([_entryAdd, _homeLayout], localOnly: true),
+        CollectionOpHold.none,
+      );
+      expect(_homeLayout.collectionEntryId, isNull);
+      expect(_homeLayout.madeCopyId, isNull);
+    });
+
     test('they name the entry they are for, and make no copy', () {
       expect(_exclusion.collectionEntryId, 'gc');
       expect(_restoration.collectionEntryId, 'gc');
@@ -166,6 +176,7 @@ void main() {
         _exclusion,
         _restoration,
         _sharing,
+        _homeLayout,
         const CreateHouseholdOperation(localId: 'hh', name: 'Smiths'),
         const CreateEventOperation(
           localId: 'ev',

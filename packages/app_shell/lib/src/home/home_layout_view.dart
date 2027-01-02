@@ -116,7 +116,7 @@ class _HomeLayoutViewState extends State<HomeLayoutView> {
     }
     _known = false;
     late final StreamSubscription<HomeLayout?> subscription;
-    subscription = repository.watch().listen(
+    subscription = repository.watchOwn().listen(
       (layout) {
         if (!mounted || !identical(_subscription, subscription)) return;
         setState(() {

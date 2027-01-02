@@ -6,8 +6,11 @@ import 'package:drift_storage/drift_storage_native.dart'
     show inMemoryServerDatabase;
 import 'package:drift_storage/src/databases/server_database.dart';
 import 'package:drift_storage/src/repositories/home_layout_repository_impl.dart';
+import 'package:drift_storage/src/repositories/sync_queue_repository_impl.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:models/domain.dart';
+
+import '../support/fixed_clock.dart';
 
 void main() {
   late ServerDatabase db;
@@ -16,9 +19,26 @@ void main() {
   const stats = HomeLayoutEntry('core.stats');
   const newest = HomeLayoutEntry('core.newest_games', hidden: true);
 
+  // Both of these read the device's clock, which judges a claim's lease.
+  final clock = FixedClockService(DateTime.utc(2027, 1, 2, 12));
+
+  SyncQueueRepositoryImpl queueOf(String userId) => SyncQueueRepositoryImpl(
+    db,
+    clock,
+    userId: userId,
+    localNowUtc: clock.nowUtc,
+  );
+
+  HomeLayoutRepositoryImpl layoutsOf(String userId) => HomeLayoutRepositoryImpl(
+    db,
+    userId: userId,
+    syncQueue: queueOf(userId),
+    localNowUtc: clock.nowUtc,
+  );
+
   setUp(() {
     db = inMemoryServerDatabase();
-    layouts = HomeLayoutRepositoryImpl(db, userId: 'a');
+    layouts = layoutsOf('a');
   });
 
   tearDown(() async {
@@ -32,7 +52,7 @@ void main() {
         variables: [Variable.withString(userId), Variable.withString(entries)],
       );
 
-  Future<HomeLayout?> first() => layouts.watch().first;
+  Future<HomeLayout?> first() => layouts.watchOwn().first;
 
   Future<String> storedEntries({String userId = 'a'}) async {
     final row = await (db.select(
@@ -43,7 +63,7 @@ void main() {
 
   test('watch emits null with no layout, then each write', () async {
     final seen = <HomeLayout?>[];
-    final sub = layouts.watch().listen(seen.add);
+    final sub = layouts.watchOwn().listen(seen.add);
     addTearDown(sub.cancel);
     await pumpEventQueue();
 
@@ -90,27 +110,27 @@ void main() {
   });
 
   test('another user on the same database reads only their own', () async {
-    final other = HomeLayoutRepositoryImpl(db, userId: 'b');
+    final other = layoutsOf('b');
     addTearDown(other.onDispose);
 
     await layouts.write(HomeLayout(const [stats]));
 
-    expect(await other.watch().first, isNull);
+    expect(await other.watchOwn().first, isNull);
     await other.write(HomeLayout(const [newest]));
     expect(await first(), HomeLayout(const [stats]));
-    expect(await other.watch().first, HomeLayout(const [newest]));
+    expect(await other.watchOwn().first, HomeLayout(const [newest]));
 
     await other.clear();
 
     expect(await first(), HomeLayout(const [stats]));
-    expect(await other.watch().first, isNull);
+    expect(await other.watchOwn().first, isNull);
   });
 
   test("another user's write emits nothing to this user's watch", () async {
-    final other = HomeLayoutRepositoryImpl(db, userId: 'b');
+    final other = layoutsOf('b');
     addTearDown(other.onDispose);
     final seen = <HomeLayout?>[];
-    final sub = layouts.watch().listen(seen.add);
+    final sub = layouts.watchOwn().listen(seen.add);
     addTearDown(sub.cancel);
     await pumpEventQueue();
 
@@ -409,7 +429,7 @@ void main() {
 
   test('a write of the same layout emits nothing new', () async {
     final seen = <HomeLayout?>[];
-    final sub = layouts.watch().listen(seen.add);
+    final sub = layouts.watchOwn().listen(seen.add);
     addTearDown(sub.cancel);
     await pumpEventQueue();
 
@@ -427,7 +447,7 @@ void main() {
   test('a read of a garbled row, then a good write, emits the write', () async {
     await insertRaw('{oops');
     final seen = <HomeLayout?>[];
-    final sub = layouts.watch().listen(seen.add);
+    final sub = layouts.watchOwn().listen(seen.add);
     addTearDown(sub.cancel);
     await pumpEventQueue();
 
@@ -450,13 +470,13 @@ void main() {
         throwsStateError,
       );
       await expectLater(layouts.clear(), throwsStateError);
-      expect(await layouts.watch().toList(), isEmpty);
+      expect(await layouts.watchOwn().toList(), isEmpty);
     },
   );
 
   test('dispose closes a stream already being watched', () async {
     final done = Completer<void>();
-    final sub = layouts.watch().listen((_) {}, onDone: done.complete);
+    final sub = layouts.watchOwn().listen((_) {}, onDone: done.complete);
     addTearDown(sub.cancel);
     await pumpEventQueue();
 

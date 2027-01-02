@@ -124,11 +124,11 @@ class _Forms {
   }
 }
 
-/// A layout store the test drives: [emit] is what `watch` says, and each
+/// A layout store the test drives: [emit] is what `watchOwn` says, and each
 /// `write` or `clear` is recorded at once, then waits for the next of
 /// [holds] if any, then throws if [failNext] is set, then stores and emits,
 /// as drift's does after the write lands.
-class _FakeHomeLayouts implements HomeLayoutRepository {
+class _FakeHomeLayouts extends Fake implements HomeLayoutRepository {
   final _controller = StreamController<HomeLayout?>.broadcast();
   final List<HomeLayout> writes = [];
   int clears = 0;
@@ -152,7 +152,7 @@ class _FakeHomeLayouts implements HomeLayoutRepository {
   void fail() => _controller.addError(StateError('database is locked'));
 
   @override
-  Stream<HomeLayout?> watch() {
+  Stream<HomeLayout?> watchOwn() {
     watches++;
     return _controller.stream;
   }
@@ -2351,9 +2351,9 @@ void main() {
 }
 
 /// A store that never answers.
-class _NeverEmits implements HomeLayoutRepository {
+class _NeverEmits extends Fake implements HomeLayoutRepository {
   @override
-  Stream<HomeLayout?> watch() => const Stream.empty();
+  Stream<HomeLayout?> watchOwn() => const Stream.empty();
 
   @override
   Future<void> write(HomeLayout layout) async {}
@@ -2363,9 +2363,10 @@ class _NeverEmits implements HomeLayoutRepository {
 }
 
 /// A store whose read fails.
-class _ReadFails implements HomeLayoutRepository {
+class _ReadFails extends Fake implements HomeLayoutRepository {
   @override
-  Stream<HomeLayout?> watch() => Stream.error(StateError('database is locked'));
+  Stream<HomeLayout?> watchOwn() =>
+      Stream.error(StateError('database is locked'));
 
   @override
   Future<void> write(HomeLayout layout) async {}
@@ -2375,13 +2376,13 @@ class _ReadFails implements HomeLayoutRepository {
 }
 
 /// A store that says [layout] once.
-class _Emits implements HomeLayoutRepository {
+class _Emits extends Fake implements HomeLayoutRepository {
   _Emits(this.layout);
 
   final HomeLayout? layout;
 
   @override
-  Stream<HomeLayout?> watch() => Stream.value(layout);
+  Stream<HomeLayout?> watchOwn() => Stream.value(layout);
 
   @override
   Future<void> write(HomeLayout layout) async {}

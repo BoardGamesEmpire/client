@@ -76,8 +76,8 @@ class HomeLayoutEntry {
 
 /// The sections a user chose for Home, in order (#1369).
 ///
-/// Per user, on the device for now; sync is #1371. No saved layout (null, not
-/// an empty one) means Home follows the default.
+/// Per user, kept on the server with a copy on each of their devices (#1371).
+/// No saved layout (null, not an empty one) means Home follows the default.
 ///
 /// Equal by the entries' order, which is what lets a stream of layouts drop a
 /// repeat of the one already shown.

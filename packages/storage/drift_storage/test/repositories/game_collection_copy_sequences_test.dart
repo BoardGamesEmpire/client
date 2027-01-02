@@ -1194,6 +1194,7 @@ class _Device {
     SetCollectionSharingOperation() ||
     ExcludeGameOperation() ||
     RestoreExcludedGameOperation() ||
+    SaveHomeLayoutOperation() ||
     CreateHouseholdOperation() ||
     CreateEventOperation() => throw StateError('not a collection op'),
   };
@@ -1582,6 +1583,7 @@ class _Device {
         case SetCollectionSharingOperation() ||
             ExcludeGameOperation() ||
             RestoreExcludedGameOperation() ||
+            SaveHomeLayoutOperation() ||
             CreateHouseholdOperation() ||
             CreateEventOperation():
           throw StateError('not a collection op');

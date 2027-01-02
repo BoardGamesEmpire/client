@@ -11,6 +11,8 @@ import 'package:models/src/domain/event/vote_threshold_type.dart';
 import 'package:models/src/domain/game/copy_draft.dart';
 import 'package:models/src/domain/game/game_removal_reason.dart';
 import 'package:models/src/domain/game/partial_date.dart';
+import 'package:models/src/domain/home_layout.dart';
+import 'package:models/src/domain/home_layout_codec.dart';
 
 /// Sealed hierarchy of operations the sync queue can process.
 ///
@@ -38,6 +40,7 @@ sealed class SyncOperation {
       ExcludeGameOperation.type => ExcludeGameOperation.fromJson(json),
       RestoreExcludedGameOperation.type =>
         RestoreExcludedGameOperation.fromJson(json),
+      SaveHomeLayoutOperation.type => SaveHomeLayoutOperation.fromJson(json),
       _ => throw FormatException('Unknown SyncOperation type: "$type"'),
     };
   }
@@ -737,6 +740,72 @@ final class RestoreExcludedGameOperation extends CollectionSharingOperation {
     'type': type,
     'household_id': householdId,
     'collection_entry_id': collectionEntryId,
+  };
+}
+
+// ── Home layout operations ───────────────────────────────────────────
+
+/// Makes [layout] the user's home layout on the server, or takes theirs away
+/// so that they follow the default (`PUT` or `DELETE
+/// /api/users/me/home-layout`, #1371).
+///
+/// Carries the whole layout, so the newest is the only one worth sending. It
+/// doesn't carry the version it replaces: that is whichever one the server
+/// last gave this device, read as the op is sent, since an op queued before it
+/// may move it.
+final class SaveHomeLayoutOperation extends SyncOperation {
+  const SaveHomeLayoutOperation(this.layout);
+
+  /// Throws a [FormatException] unless every entry can be read. An op read as
+  /// less than it says would take sections off the user's home page on every
+  /// device, or the whole of it.
+  factory SaveHomeLayoutOperation.fromJson(Map<String, dynamic> json) {
+    if (!json.containsKey('entries')) {
+      throw const FormatException('SaveHomeLayoutOperation: no "entries"');
+    }
+    final entries = json['entries'];
+    if (entries == null) return const SaveHomeLayoutOperation(null);
+    final layout = decodeHomeLayout(entries);
+    if (layout == null ||
+        layout.entries.length != (entries as List<Object?>).length) {
+      throw const FormatException(
+        'SaveHomeLayoutOperation: an entry of "entries" cannot be read',
+      );
+    }
+    return SaveHomeLayoutOperation(layout);
+  }
+
+  static const String type = 'save_home_layout';
+
+  /// Whether [payload] is an op of this type, read without decoding the rest.
+  ///
+  /// For an entry whose `SyncQueueEntry.operation` throws: one a newer build
+  /// queued is still the user's unsent change to their home page.
+  static bool isPayload(String payload) {
+    try {
+      return switch (jsonDecode(payload)) {
+        {'type': SaveHomeLayoutOperation.type} => true,
+        _ => false,
+      };
+    } on FormatException {
+      return false;
+    }
+  }
+
+  /// The layout to keep, or null to use the default.
+  final HomeLayout? layout;
+
+  /// A user has one home layout, so every op names the same record.
+  @override
+  String get recordId => 'home-layout';
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': type,
+    'entries': switch (layout) {
+      final layout? => encodeHomeLayout(layout),
+      null => null,
+    },
   };
 }
 

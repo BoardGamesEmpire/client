@@ -236,7 +236,7 @@ class _HomeCustomizeScreenState extends State<HomeCustomizeScreen> {
 
   void _subscribe() {
     final generation = _generation;
-    _subscription = widget.repository.watch().listen(
+    _subscription = widget.repository.watchOwn().listen(
       (layout) {
         if (!mounted || generation != _generation) return;
         _lastStored = layout;
