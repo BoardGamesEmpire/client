@@ -16,8 +16,8 @@ import '../support/plugin_units.dart';
 void main() {
   const slug = 'alice.bgg';
   const reads = [
-    'fetchConsent($slug)',
     'fetchFeatures($slug)',
+    'fetchConsent($slug)',
     'fetchSettings($slug)',
   ];
 
@@ -101,7 +101,7 @@ void main() {
     test("the server's own unit reads no settings", () async {
       final bloc = await loaded(unit: const PluginServerUnit());
 
-      expect(remote.calls, reads.take(2));
+      expect(remote.calls, unorderedEquals(reads.take(2)));
       expect(ready(bloc).settings, isNull);
     });
 
@@ -119,10 +119,14 @@ void main() {
       for (final on in [true, false]) {
         test('${error.statusCode} from any of the three is the page, read '
             'once, with the plugin ${on ? 'on' : 'off'}', () async {
-          for (final fail in <void Function()>[
-            () => remote.onFetchConsent = () async => throw error,
-            () => remote.onFetchFeatures = () async => throw error,
-            () => remote.onFetch = () async => throw error,
+          for (final (fail, read) in <(void Function(), List<String>)>[
+            (() => remote.onFetchConsent = () async => throw error, reads),
+            // Nothing that is read after it could say more.
+            (
+              () => remote.onFetchFeatures = () async => throw error,
+              ['fetchFeatures($slug)'],
+            ),
+            (() => remote.onFetch = () async => throw error, reads),
           ]) {
             server
               ..state = on ? PluginUnitState.on : PluginUnitState.off
@@ -133,7 +137,7 @@ void main() {
             final bloc = await loaded();
 
             expect(bloc.state, state);
-            expect(remote.calls, reads);
+            expect(remote.calls, read);
           }
         });
       }
@@ -161,6 +165,48 @@ void main() {
         expect(remote.calls, reads);
       }
     });
+
+    for (final (error, state) in <(PluginRemoteException, PluginConsentState)>[
+      (forbidden(), const PluginConsentDenied()),
+      (
+        const PluginNotFoundException('gone', statusCode: 404),
+        const PluginConsentGone(),
+      ),
+      (
+        const PluginUninstalledException('gone', statusCode: 410),
+        const PluginConsentGone(),
+      ),
+    ]) {
+      // The server lets a member of a household read what the plugin asks for
+      // and has, and only its owners and admins its settings.
+      test('${error.statusCode} from the settings is the page too where the '
+          'others say less than all', () async {
+        final unreadable = refused(PluginRefusalCode.manifestUnreadable);
+        remote
+          ..onFetch = (() async => throw error)
+          ..onFetchFeatures = () async =>
+              throw refused(PluginRefusalCode.unitScope);
+        expect((await loaded()).state, state);
+
+        remote
+          ..onFetchFeatures = (() async => throw unreadable)
+          ..onFetchConsent = (() async => throw unreadable);
+        expect((await loaded()).state, state);
+
+        remote.onFetchConsent = () async => throw unreachable();
+        expect((await loaded()).state, state);
+      });
+
+      test('${error.statusCode} from the permissions is the page too where '
+          'the features could not be worked out', () async {
+        remote
+          ..onFetchFeatures = (() async =>
+              throw refused(PluginRefusalCode.manifestUnreadable))
+          ..onFetchConsent = () async => throw error;
+
+        expect((await loaded()).state, state);
+      });
+    }
 
     for (final code in [
       PluginRefusalCode.unitScope,
@@ -474,12 +520,101 @@ void main() {
 
       test('a confirmed one is a success with its settings, and not once '
           'its answers were changed', () async {
-        expect(
-          await reportOf(null, applied: true, settings: secret),
-          const PluginConsentSwitched(on: true),
-        );
+        for (final settings in [config, secret]) {
+          expect(
+            await reportOf(
+              null,
+              applied: true,
+              settings: settings,
+              held: {'a': 1},
+            ),
+            const PluginConsentSwitched(on: true),
+          );
+        }
         expect(await reportOf(null, refuseB: true), unconfirmed);
       });
+
+      test('nor once its settings were changed', () async {
+        for (final settings in [config, secret]) {
+          expect(
+            await reportOf(
+              null,
+              applied: true,
+              settings: settings,
+              held: {'a': 2},
+            ),
+            unconfirmed,
+          );
+        }
+      });
+
+      test('a confirmed one that sent only a secret, or whose settings '
+          'cannot be read back, is a success', () async {
+        expect(
+          await reportOf(
+            null,
+            applied: true,
+            settings: const PluginSettingsWrite(secrets: {'token': 'hunter2'}),
+            held: {'a': 2},
+          ),
+          const PluginConsentSwitched(on: true),
+        );
+
+        server.state = PluginUnitState.off;
+        final bloc = await loaded();
+        remote.onSwitchOn = (answers) async {
+          server
+            ..record(answers)
+            ..state = PluginUnitState.on;
+          remote.onFetch = () async => throw unreachable();
+        };
+        await send(bloc, switchOn(bloc, settings: config));
+        expect(outcome(bloc), const PluginConsentSwitched(on: true));
+      });
+
+      for (final late in ['the permissions', 'the settings']) {
+        test('$late are read after the switch, so none from before it count '
+            'as what was saved', () async {
+          // What was sent is what the unit had while it was off.
+          server
+            ..settings = pluginSettings(config: {'a': 1})
+            ..change(
+              'a',
+              (p) => p.copyWith(decision: PluginConsentDecision.granted),
+            );
+          final bloc = await loaded();
+          final features = Completer<PluginUnitFeatures>();
+          remote
+            ..onSwitchOn = ((_) async => throw unreachable())
+            ..onFetchFeatures = () => features.future;
+          await send(
+            bloc,
+            PluginConsentSwitchedOn(
+              shown: ready(bloc).surface,
+              answers: [
+                answerTo(bloc, 'a'),
+                answerTo(bloc, 'b', granted: false),
+              ],
+              settings: config,
+            ),
+          );
+
+          // Somebody else switches it on, with something else.
+          server.state = PluginUnitState.on;
+          if (late == 'the settings') {
+            server.settings = pluginSettings(config: {'a': 2});
+          } else {
+            server.change(
+              'b',
+              (p) => p.copyWith(decision: PluginConsentDecision.granted),
+            );
+          }
+          features.complete(server.unitFeatures);
+          await settle();
+
+          expect(outcome(bloc), unconfirmed);
+        });
+      }
 
       test('a lost one the server takes only after the read is not said to be '
           'unsaved', () async {

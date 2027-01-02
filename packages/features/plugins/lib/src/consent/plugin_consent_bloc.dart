@@ -14,9 +14,11 @@ import 'package:plugins/src/consent/plugin_consent_state.dart';
 /// signed-in user (#237, #801).
 ///
 /// Nothing is cached. What the plugin asks for and where its features stand
-/// are read together, whenever the page opens, whenever it comes back into
-/// view, and after every answer. So are the settings of a household or a user,
-/// which a switch-on brings.
+/// are read whenever the page opens, whenever it comes back into view, and
+/// after every answer. So are the settings of a household or a user, which a
+/// switch-on brings. Theirs are read in an order: whether the plugin is on,
+/// and then what it has, so that nothing from before it was switched on is
+/// taken for what it was switched on with.
 ///
 /// ## What a household or a user can't read
 ///
@@ -30,7 +32,7 @@ import 'package:plugins/src/consent/plugin_consent_state.dart';
 /// page while the plugin is off, as a switch-on would leave them out, and not
 /// while it is on, so that it can still be switched off. A read that is refused
 /// for the caller, or finds the plugin gone, is that for the whole page,
-/// whichever read says it.
+/// whichever read says it, and where the others say less than all too.
 ///
 /// ## An answer
 ///
@@ -74,8 +76,10 @@ import 'package:plugins/src/consent/plugin_consent_state.dart';
 /// Somebody else can switch it on while a switch-on is being filled in, asked
 /// about or sent. That it is on is then no news of what was chosen and entered
 /// here, so the report is a success only where the read shows that all of it
-/// stands, and [PluginConsentSwitchedUnsaved] otherwise. A secret is never read
-/// back, so one that was sent with a lost answer can't be confirmed.
+/// stands, and [PluginConsentSwitchedUnsaved] otherwise. That holds for one the
+/// server confirmed too, as others can change it before it is read back. A
+/// secret is never read back, so one that was sent with a lost answer can't be
+/// confirmed.
 ///
 /// ## The page around it
 ///
@@ -316,7 +320,7 @@ class PluginConsentBloc extends Bloc<PluginConsentEvent, PluginConsentState> {
       if (aim == true && _isOn(read) == true) {
         // On by this, or by somebody else before or since.
         return _stands(read, answers) &&
-                (confirmed || _settingsStand(read, settings))
+                _settingsStand(read, settings, confirmed: confirmed)
             ? const PluginConsentSwitched(on: true)
             : const PluginConsentSwitchedUnsaved(unconfirmed: true);
       }
@@ -457,13 +461,21 @@ class PluginConsentBloc extends Bloc<PluginConsentEvent, PluginConsentState> {
   }
 
   /// Whether [read] shows that the unit has the settings that were [sent].
-  static bool _settingsStand(_Read read, PluginSettingsWrite? sent) {
+  /// With the write [confirmed], what no read can show is taken as saved, and
+  /// a document that reads otherwise has been replaced since.
+  static bool _settingsStand(
+    _Read read,
+    PluginSettingsWrite? sent, {
+    bool confirmed = false,
+  }) {
     if (sent == null) return true;
-    if (sent.secrets.isNotEmpty) return false;
+    if (sent.secrets.isNotEmpty && !confirmed) return false;
+    final document = sent.config;
+    if (document == null) return true;
     return switch (read.settings) {
       PluginUnitSettingsRead(:final settings?) =>
-        const DeepCollectionEquality().equals(settings.config, sent.config),
-      _ => false,
+        const DeepCollectionEquality().equals(settings.config, document),
+      _ => confirmed,
     };
   }
 
@@ -531,35 +543,57 @@ class PluginConsentBloc extends Bloc<PluginConsentEvent, PluginConsentState> {
   }
 
   Future<_Read> _fetch() async {
+    if (_unit is! PluginServerUnit) return _fetchOfUnit();
     final surfaceRead = _remote.fetchConsent(_unit, _slug);
     // Not awaited until the one before has answered, and never where that
     // fails.
     final featuresRead = _fetchFeatures()..ignore();
-    final settingsRead = _unit is PluginServerUnit ? null : _fetchSettings();
-    settingsRead?.ignore();
+    return (
+      surface: await surfaceRead,
+      features: await featuresRead,
+      settings: null,
+    );
+  }
 
-    final PluginConsentSurface surface;
-    final PluginUnitFeatures? features;
-    try {
-      surface = await surfaceRead;
-      features = await featuresRead;
-    } on PluginRefusedException catch (error) {
-      if (_unit is PluginServerUnit ||
-          error.refusal.code != PluginRefusalCode.manifestUnreadable) {
-        rethrow;
-      }
+  /// Reads the features first, and the rest once they are in. They say whether
+  /// the plugin is on, and somebody else can switch it on between two reads:
+  /// permissions or settings from before that would pass for what it was
+  /// switched on with.
+  Future<_Read> _fetchOfUnit() async {
+    final features = await _unlessUnreadable(_fetchFeatures);
+    final surfaceRead = _unlessUnreadable(
+      () => _remote.fetchConsent(_unit, _slug),
+    )..ignore();
+    // Awaited first, whatever the others say: it throws only what the whole
+    // page is then, and a member of a household who may read the rest can be
+    // refused the settings alone.
+    final settings = await _fetchSettings();
+    final surface = (await surfaceRead).value;
+    if (!features.readable || surface == null) {
       return (surface: null, features: null, settings: null);
     }
     // Where it has no features here it has no settings, for the same reason.
-    if (features == null) {
+    final unitFeatures = features.value;
+    if (unitFeatures == null) {
       return (surface: surface, features: null, settings: null);
     }
-    final settings = await settingsRead;
     if (settings is PluginUnitSettingsUnread &&
-        features.standing.state == PluginUnitState.off) {
+        unitFeatures.standing.state == PluginUnitState.off) {
       throw const _SettingsUnread();
     }
-    return (surface: surface, features: features, settings: settings);
+    return (surface: surface, features: unitFeatures, settings: settings);
+  }
+
+  /// What [read] answers, or that the server can't read the manifest.
+  static Future<({bool readable, T? value})> _unlessUnreadable<T>(
+    Future<T> Function() read,
+  ) async {
+    try {
+      return (readable: true, value: await read());
+    } on PluginRefusedException catch (error) {
+      if (error.refusal.code != PluginRefusalCode.manifestUnreadable) rethrow;
+      return (readable: false, value: null);
+    }
   }
 
   /// Null when the plugin no longer serves this kind of unit.

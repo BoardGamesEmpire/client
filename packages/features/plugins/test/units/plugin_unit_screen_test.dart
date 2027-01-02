@@ -26,8 +26,8 @@ import '../support/plugin_units.dart';
 void main() {
   const slug = 'alice.bgg';
   const reads = [
-    'fetchConsent($slug)',
     'fetchFeatures($slug)',
+    'fetchConsent($slug)',
     'fetchSettings($slug)',
   ];
 
@@ -1425,7 +1425,7 @@ void main() {
       await tester.pump(const Duration(seconds: 5));
 
       expect(find.byKey(key), findsOneWidget);
-      expect(remote.calls, reads);
+      expect(remote.calls, reads.take(1));
     });
   }
 
