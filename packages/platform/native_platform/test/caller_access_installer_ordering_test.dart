@@ -25,6 +25,7 @@ void main() {
       callerAccess.single.resourceTypes,
       containsAll([
         ResourceType.dataGateway,
+        ResourceType.defaultHomeLayout,
         ResourceType.household,
         ResourceType.plugin,
         ResourceType.serverLog,

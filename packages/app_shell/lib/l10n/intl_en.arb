@@ -162,6 +162,10 @@
   "@adminSectionServerSettingsSummary": {
     "description": "One line under the Server settings entry on the admin dashboard (#807, #894), saying what the section holds: the server's name, the rules for registering and signing in, outgoing mail, who may be invited, contribution rules, and how long records are kept."
   },
+  "adminSectionHomePageSummary": "What people see until they customize their own",
+  "@adminSectionHomePageSummary": {
+    "description": "One line under the Default home page entry on the admin dashboard (#1371), saying what the section holds: the home page people get until they customize theirs."
+  },
   "adminSectionServerLogsSummary": "Watch what the server logs, as it happens",
   "@adminSectionServerLogsSummary": {
     "description": "One line under the Server logs entry on the admin dashboard (#1527), saying what the section holds: what the server's processes write about what they are doing, live. Not the audit log."
@@ -517,6 +521,70 @@
   "homeCustomizeRetry": "Try again",
   "@homeCustomizeRetry": {
     "description": "Button that reads the user's home page layout again after a read that failed (#1369)."
+  },
+  "homeDefaultTitle": "Default home page",
+  "@homeDefaultTitle": {
+    "description": "Title of the admin page where the server's default home page is designed, and of its entry on the admin dashboard (#1371). It is the Customize home page screen with these words in place of the ones about the user's own home page."
+  },
+  "homeDefaultIntro": "People see this home page until they customize their own.",
+  "@homeDefaultIntro": {
+    "description": "First line of the Default home page admin page (#1371), saying who sees it."
+  },
+  "homeDefaultLoading": "Loading the default home page",
+  "@homeDefaultLoading": {
+    "description": "Accessibility label of the spinner on the Default home page admin page while the server is read (#1371)."
+  },
+  "homeDefaultUsingApps": "Using the app's own home page",
+  "@homeDefaultUsingApps": {
+    "description": "Line on the Default home page admin page when the server has no default of its own, so people see the app's order (#1371). Also said after Use the app's own."
+  },
+  "homeDefaultCustomized": "This server has its own default home page",
+  "@homeDefaultCustomized": {
+    "description": "Line on the Default home page admin page when an admin has designed one for this server (#1371)."
+  },
+  "homeDefaultUseApps": "Use the app's own",
+  "@homeDefaultUseApps": {
+    "description": "Button on the Default home page admin page that deletes the server's default, so people see the app's order again (#1371). Also the button that confirms homeDefaultConfirmTitle."
+  },
+  "homeDefaultAlreadyApps": "Already using the app's own home page",
+  "@homeDefaultAlreadyApps": {
+    "description": "Said on the Default home page admin page when Use the app's own is pressed and the server has no default of its own (#1371)."
+  },
+  "homeDefaultShownHeading": "On the default home page",
+  "@homeDefaultShownHeading": {
+    "description": "Heading over the sections the server's default home page shows, on its admin page (#1371)."
+  },
+  "homeDefaultConfirmTitle": "Use the app's own home page?",
+  "@homeDefaultConfirmTitle": {
+    "description": "Title of the question asked when Use the app's own would delete shelves added to the server's default home page (#1371)."
+  },
+  "homeDefaultConfirmBody": "{count, plural, =1{This deletes the shelf you added.} other{This deletes the {count} shelves you added.}}",
+  "@homeDefaultConfirmBody": {
+    "description": "Body under homeDefaultConfirmTitle: how many added shelves would be deleted from the server's default home page, hidden ones included (#1371). There is no undo.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "homeDefaultChangedElsewhere": "That change wasn't saved, because someone else changed the default home page.",
+  "@homeDefaultChangedElsewhere": {
+    "description": "Said on the Default home page admin page in place of homeCustomizeNotSaved when another admin's change came first. The rows now show theirs (#1371)."
+  },
+  "homeDefaultFull": "The default home page can have up to {count} sections.",
+  "@homeDefaultFull": {
+    "description": "Said on the Default home page admin page when it has as many sections as the server keeps, so a shelf can't be added, or a section that has no room can't be changed (#1371). count is always 100.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "100"
+      }
+    }
+  },
+  "homeDefaultReadFailedTitle": "Couldn't read the default home page",
+  "@homeDefaultReadFailedTitle": {
+    "description": "Title shown on the Default home page admin page when the server's default couldn't be read; nothing can be changed until it is (#1371). homeCustomizeReadFailedBody and a Try again button follow."
   },
   "profileSettingsSubtitle": "How you appear on {serverName}",
   "@profileSettingsSubtitle": {

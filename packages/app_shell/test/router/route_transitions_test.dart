@@ -176,6 +176,7 @@ void main() {
       AppRoutes.dataGatewayDetailOf('d1'),
       AppRoutes.adminPlugins,
       AppRoutes.adminLogs,
+      AppRoutes.adminHomePage,
       AppRoutes.pluginAdd,
       AppRoutes.pluginReviewOf('a' * 64),
       AppRoutes.pluginDetailOf('bgg'),

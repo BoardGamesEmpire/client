@@ -718,6 +718,12 @@ abstract final class AppRoutes {
 
   static const _adminLogsSegment = 'logs';
 
+  /// The home page people see until they customize their own (#1371), a
+  /// section beneath [admin]. Not [homeCustomize], which is the user's own.
+  static const adminHomePage = '$admin/$_adminHomePageSegment';
+
+  static const _adminHomePageSegment = 'home-page';
+
   /// The id segment of one household's staff detail, beneath
   /// [adminHouseholds]. Build a concrete location with
   /// [adminHouseholdDetailOf].
@@ -1631,6 +1637,15 @@ typedef ServerSettingsScreenBuilder = Widget? Function(BuildContext context);
 /// Not gated on the user's access, as [DataGatewayListScreenBuilder] isn't.
 typedef ServerLogsScreenBuilder = Widget? Function(BuildContext context);
 
+/// Builds the default home page's editor (#1371) for the
+/// [AppRoutes.adminHomePage] route. Supplied by `BgeApp`; returns null when no
+/// active server is resolvable or its container carries no
+/// `HomeLayoutRemoteDataSource`, in which case the route falls back to
+/// [NotYetAvailableScreen].
+///
+/// Not gated on the user's access, as [DataGatewayListScreenBuilder] isn't.
+typedef DefaultHomePageScreenBuilder = Widget? Function(BuildContext context);
+
 /// Builds one household's staff detail (#685) for [householdId]. Same null
 /// contract as [AdminHouseholdListScreenBuilder].
 typedef AdminHouseholdDetailScreenBuilder = Widget? Function(
@@ -1766,6 +1781,7 @@ GoRouter buildAppRouter({
   AdminHouseholdDetailScreenBuilder? adminHouseholdDetailBuilder,
   ServerSettingsScreenBuilder? serverSettingsBuilder,
   ServerLogsScreenBuilder? serverLogsBuilder,
+  DefaultHomePageScreenBuilder? defaultHomePageBuilder,
   PendingDeepLinkHolder? pendingDeepLinkHolder,
   MovedIdLookup? movedId,
   void Function(Uri location)? onColdLoad,
@@ -3215,6 +3231,15 @@ GoRouter buildAppRouter({
                     pageBuilder: (context, state) => _materialPage(
                       state,
                       serverSettingsBuilder?.call(context) ??
+                          const NotYetAvailableScreen(),
+                    ),
+                  ),
+                  // #1371: the default home page, with nothing beneath it.
+                  GoRoute(
+                    path: AppRoutes._adminHomePageSegment,
+                    pageBuilder: (context, state) => _materialPage(
+                      state,
+                      defaultHomePageBuilder?.call(context) ??
                           const NotYetAvailableScreen(),
                     ),
                   ),

@@ -131,6 +131,7 @@ void main() {
       );
       expect(callerAccess.single.resourceTypes, {
         ResourceType.dataGateway,
+        ResourceType.defaultHomeLayout,
         ResourceType.game,
         ResourceType.household,
         ResourceType.plugin,

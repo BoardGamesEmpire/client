@@ -13,6 +13,7 @@ import 'package:app_shell/src/deep_links/deep_link_handler.dart';
 import 'package:app_shell/src/deep_links/deep_link_normalizer.dart';
 import 'package:app_shell/src/deep_links/pending_deep_link_holder.dart';
 import 'package:app_shell/src/home/added_shelf_builder.dart';
+import 'package:app_shell/src/home/default_home_page_host.dart';
 import 'package:app_shell/src/home/home_layout_editing.dart';
 import 'package:app_shell/src/home/home_layout_view.dart';
 import 'package:app_shell/src/home/home_section_access.dart';
@@ -689,6 +690,7 @@ class _BgeAppState extends State<BgeApp> {
       adminHouseholdListBuilder: _buildAdminHouseholdListRoute,
       serverSettingsBuilder: _buildServerSettingsRoute,
       serverLogsBuilder: _buildServerLogsRoute,
+      defaultHomePageBuilder: _buildDefaultHomePageRoute,
       adminHouseholdDetailBuilder: _buildAdminHouseholdDetailRoute,
       // #83: a web cold load's location waits here for the consumer below.
       pendingDeepLinkHolder: widget.pendingDeepLinkHolder,
@@ -4652,6 +4654,18 @@ class _BgeAppState extends State<BgeApp> {
           resourceType: ResourceType.systemSetting,
           onOpen: (ctx) => unawaited(ctx.push<void>(AppRoutes.adminSettings)),
         ),
+      if (container.isRegistered<HomeLayoutRemoteDataSource>())
+        AdminSection(
+          id: 'home_page',
+          icon: Icons.dashboard_customize_outlined,
+          title: shellL10n.homeDefaultTitle,
+          summary: shellL10n.adminSectionHomePageSummary,
+          resourceType: ResourceType.defaultHomeLayout,
+          // The server's own rule for changing it. Everyone may read it, since
+          // it is the home page they see.
+          action: AccessAction.manage,
+          onOpen: (ctx) => unawaited(ctx.push<void>(AppRoutes.adminHomePage)),
+        ),
       // Not guarded on what it is read through, as the others are: the
       // session registers its [LiveTopics], and the dashboard can be built
       // before it has, with nothing to build these again. The session's
@@ -4692,6 +4706,80 @@ class _BgeAppState extends State<BgeApp> {
           : null,
       builder: (context, topics) =>
           ServerLogsScreen(liveTopics: topics, access: access),
+    );
+  }
+
+  /// The default home page's editor (#1371): the per-server
+  /// [HomeLayoutRemoteDataSource] from the active server's container. Null
+  /// (→ `NotYetAvailableScreen`) when no active server is resolvable or it has
+  /// no home layout client.
+  ///
+  /// Guarded on the client alone, not on access, as the DataGateway list is: a
+  /// save the server refuses is put back, and the page says so.
+  ///
+  /// Keyed by the server and the user session's lease, so that a new session
+  /// is a new page. One built while the session is still being installed shows
+  /// that it is loading until the session has registered everything it needs
+  /// ([OnceFound]). The client is among that: on web the session has its own,
+  /// and the server's beneath it sends nothing. So is the lease, which a page
+  /// built before the session has opened would find already ended.
+  ///
+  /// The page sends what waits as it is left, and signing out leaves it. So a
+  /// request goes out only while that lease is live, on native too, where the
+  /// next one to sign in has the same client.
+  Widget? _buildDefaultHomePageRoute(BuildContext context) {
+    final active = widget.bootstrapCubit.activeServerScope?.active;
+    if (active == null) return null;
+
+    final container = active.container;
+    if (!container.isRegistered<HomeLayoutRemoteDataSource>()) return null;
+
+    return OnceFound<
+      ({
+        HomeLayoutRemoteDataSource remote,
+        SessionLease lease,
+        Future<bool> Function()? confirm,
+        HomeSectionAccess access,
+        HomeLayoutRefresher? refresher,
+      })
+    >(
+      key: ValueKey((active, _sessionLease(container))),
+      sessionLive: _homeSession,
+      find: () {
+        final lease = _sessionLease(container);
+        // The scope names its user only once everything is registered, and a
+        // session that has ended still has it until its services are gone.
+        if (container.isRegistered<UserSessionScope>() &&
+            (_scopedUserId(container) == null || !lease.isLive)) {
+          return null;
+        }
+        return (
+          remote: container.get<HomeLayoutRemoteDataSource>(),
+          lease: lease,
+          confirm: _confirmSession(container),
+          access: _homeSectionAccess(container),
+          refresher: container.isRegistered<HomeLayoutRefresher>()
+              ? container.get<HomeLayoutRefresher>()
+              : null,
+        );
+      },
+      builder: (context, found) => found == null
+          ? const HomeCustomizeLoadingPage(audience: HomeCustomizeFor.everyone)
+          : DefaultHomePageHost(
+              remote: found.remote,
+              confirmSession: () async =>
+                  found.lease.isLive && (await found.confirm?.call() ?? true),
+              refreshOwn: () async {
+                if (found.lease.isLive) {
+                  await found.refresher?.refreshAfterChange();
+                }
+              },
+              builder: (context, editing) => _homeCustomizeScreen(
+                audience: HomeCustomizeFor.everyone,
+                editing: editing,
+                access: found.access,
+              ),
+            ),
     );
   }
 
@@ -5687,12 +5775,38 @@ class _BgeAppState extends State<BgeApp> {
     final deps = _homeCustomizeDeps();
     if (deps == null) return null;
     final container = deps.active.container;
-    final access = _homeSectionAccess(container);
+    return _homeCustomizeScreen(
+      key: ValueKey((deps.active, _sessionLease(container))),
+      audience: HomeCustomizeFor.self,
+      editing: deps.editing,
+      access: _homeSectionAccess(container),
+      hydration: _homeLayoutRead(container),
+    );
+  }
+
+  /// How the session's read of the home layout is going, or null where nothing
+  /// reads it.
+  static Stream<Hydration> Function()? _homeLayoutRead(
+    DependencyContainer container,
+  ) => container.isRegistered<HomeLayoutHydrationStatus>()
+      ? container.get<HomeLayoutHydrationStatus>().watch
+      : null;
+
+  /// The screen that arranges [audience]'s home page, kept by [editing], out
+  /// of what [access] says the session can draw.
+  Widget _homeCustomizeScreen({
+    required HomeCustomizeFor audience,
+    required HomeLayoutEditing editing,
+    required HomeSectionAccess access,
+    Stream<Hydration> Function()? hydration,
+    Key? key,
+  }) {
     final sources = access.shelfSources;
     return HomeCustomizeScreen(
-      key: ValueKey((deps.active, _sessionLease(container))),
-      editing: deps.editing,
-      hydration: _homeLayoutRead(container),
+      key: key,
+      audience: audience,
+      editing: editing,
+      hydration: hydration,
       known: HomeSectionIds.defaultOrder,
       access: access,
       labelOf: _homeSectionLabel,
@@ -5712,14 +5826,6 @@ class _BgeAppState extends State<BgeApp> {
             ),
     );
   }
-
-  /// How the session's read of the home layout is going, or null where nothing
-  /// reads it.
-  static Stream<Hydration> Function()? _homeLayoutRead(
-    DependencyContainer container,
-  ) => container.isRegistered<HomeLayoutHydrationStatus>()
-      ? container.get<HomeLayoutHydrationStatus>().watch
-      : null;
 
   /// What the sign-in methods screen (#582) needs, or null when it cannot be
   /// offered: no active server, or its container lacks the [AuthRepository].

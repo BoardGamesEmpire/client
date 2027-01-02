@@ -204,6 +204,7 @@ List<UserScopeInstaller> buildNativeUserScopeInstallers({
     resourceTypes: {
       ...catalogResourceTypes,
       ...dataGatewayResourceTypes,
+      ...homeResourceTypes,
       ...householdAdminResourceTypes,
       ...pluginResourceTypes,
       ...serverLogsResourceTypes,

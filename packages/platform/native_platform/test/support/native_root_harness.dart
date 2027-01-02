@@ -520,6 +520,14 @@ const _someAccess = {
       'delete': 'none',
       'manage': 'none',
     },
+    // And the default home page (#1371), for the same reason.
+    'DefaultHomeLayout': {
+      'create': 'none',
+      'read': 'none',
+      'update': 'none',
+      'delete': 'none',
+      'manage': 'none',
+    },
     // And the catalog's games (#713), for the same reason.
     'Game': {
       'create': 'none',

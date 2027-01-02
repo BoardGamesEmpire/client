@@ -5,6 +5,7 @@
 /// added once the server knows it.
 enum ResourceType {
   dataGateway('DataGateway'),
+  defaultHomeLayout('DefaultHomeLayout'),
   game('Game'),
   household('Household'),
   plugin('Plugin'),
