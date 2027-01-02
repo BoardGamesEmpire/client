@@ -76,12 +76,14 @@ PluginUnitRow pluginUnitRowFromJson(Map<String, dynamic> json) {
 PluginUnitStanding _standingFromJson(Map<String, dynamic> json) {
   final consent = requireObject(json['consent'], 'consent');
   final dormancy = json['dormancy'] as String?;
+  final lastActAt = consent['lastActAt'] as String?;
   return PluginUnitStanding(
     state: PluginUnitState.fromWire(json['state'] as String),
     dormancy: dormancy == null ? null : PluginDormancy.fromWire(dormancy),
     consent: PluginConsentStanding(
       outstanding: _consentEntriesFromJson(consent['outstanding']),
       optionalOff: _consentEntriesFromJson(consent['optionalOff']),
+      lastActAt: lastActAt == null ? null : DateTime.parse(lastActAt),
     ),
   );
 }

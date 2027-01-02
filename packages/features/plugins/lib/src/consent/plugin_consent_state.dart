@@ -275,16 +275,18 @@ final class PluginConsentReady extends PluginConsentShown {
           ? PluginSwitchOnBlock.scope
           : PluginSwitchOnBlock.settings;
     }
-    final required = permissions.where((permission) => permission.required);
+    // The server takes a switch-on without what others decide, whether or not
+    // they can still allow it.
+    final required = permissions.where(
+      (permission) => permission.required && permission.decidableByUnit,
+    );
     if (required.any((permission) => !permission.grantable)) {
       return PluginSwitchOnBlock.permission;
     }
     if (features.standing.dormancy == PluginDormancy.unavailable) {
       return PluginSwitchOnBlock.unavailable;
     }
-    return required.any(
-          (permission) => permission.decidableByUnit && !permission.answerable,
-        )
+    return required.any((permission) => !permission.answerable)
         ? PluginSwitchOnBlock.newerApp
         : null;
   }
@@ -305,7 +307,7 @@ enum PluginSwitchOnBlock {
   /// Its settings can't be used by anybody.
   settings,
 
-  /// It requires a permission that can't be allowed.
+  /// It requires a permission of the unit's own that can't be allowed.
   permission,
 
   /// The server says that it can't run here, whatever the switches say.

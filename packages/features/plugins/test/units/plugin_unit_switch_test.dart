@@ -213,6 +213,17 @@ void main() {
       expect(await block(), PluginSwitchOnBlock.permission);
     });
 
+    test('one that only a server admin decides is no matter, as the server '
+        'takes the switch-on without it', () async {
+      server.permissions = [
+        requested('a'),
+        requested('b', decidable: false, grantable: false),
+      ];
+
+      expect(await block(), isNull);
+      expect(await block(unit: user), isNull);
+    });
+
     test('an optional one that cannot be granted is no matter', () async {
       server.permissions = [
         requested('a'),

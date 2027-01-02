@@ -332,7 +332,11 @@ class _PluginSettingsViewState extends State<_PluginSettingsView> {
     final l10n = PluginsLocalizations.of(context);
     final offline = BgeConnectivityScope.offlineOf(context);
     final failure = switch (state.outcome) {
-      PluginSettingsRefused(:final refusal) => pluginRefusalCopy(l10n, refusal),
+      PluginSettingsRefused(:final refusal) => pluginRefusalCopyAt(
+        l10n,
+        refusal,
+        widget.unit,
+      ),
       PluginSettingsForbidden() => l10n.pluginChangeRefused,
       PluginSettingsNotSaved() => l10n.pluginSettingsNotSaved,
       PluginSettingsRejected() => l10n.pluginSettingsRejected,

@@ -63,6 +63,9 @@ class ConsentServer {
   bool serverEnabled = true;
   PluginDormancy? dormancy;
 
+  /// When the unit last answered or switched the plugin on.
+  DateTime? lastActAt;
+
   /// A household's or a user's settings, null for a plugin with none.
   PluginSettings? settings;
 
@@ -99,6 +102,7 @@ class ConsentServer {
       };
 
   void record(List<PluginConsentAnswer> answers) {
+    lastActAt = DateTime.utc(2027);
     for (final answer in answers) {
       change(
         answer.slug,
@@ -158,6 +162,7 @@ class ConsentServer {
       for (final permission in permissions)
         if (!permission.required) ?_entry(permission),
     ],
+    lastActAt: lastActAt,
   );
 
   PluginConsentEntry? _entry(PluginRequestedPermission permission) {

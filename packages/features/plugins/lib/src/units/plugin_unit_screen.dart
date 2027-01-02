@@ -148,6 +148,10 @@ class _PluginUnitViewState extends State<_PluginUnitView> {
   /// once it is on.
   PluginConsentReady? _chosenOn;
 
+  /// Whether the plugin went on with something chosen or typed here, which the
+  /// bloc was told of. False again once it is off.
+  bool _draftDropped = false;
+
   /// How many answers this has seen reported.
   int _answered = 0;
 
@@ -203,6 +207,7 @@ class _PluginUnitViewState extends State<_PluginUnitView> {
       final settingsEdited = _settings?.edited ?? false;
       if (state.answers == _answered &&
           (answers.isNotEmpty || settingsEdited)) {
+        _draftDropped = true;
         _bloc.add(
           PluginConsentDraftDropped(
             answers: answers,
@@ -216,6 +221,7 @@ class _PluginUnitViewState extends State<_PluginUnitView> {
       return;
     }
     _chosenOn = state;
+    _draftDropped = false;
     // As for a waiting update: a hidden choice would come back switched on.
     final asked = {for (final p in state.surface.permissions) p.slug};
     _choices.removeWhere((slug, _) => !asked.contains(slug));
@@ -225,8 +231,15 @@ class _PluginUnitViewState extends State<_PluginUnitView> {
       final old = _settings;
       if (settings == null) {
         _replaceSettings(null);
-      } else if (old == null || old.settings != settings) {
-        _replaceSettings(PluginSettingsController(settings, carryFrom: old));
+      } else {
+        // The settings are kept while the plugin is off, so an empty document
+        // is what was left in it, and no default belongs there.
+        final saved = state.features.standing.consent.lastActAt != null;
+        if (old == null || old.settings != settings || old.saved != saved) {
+          _replaceSettings(
+            PluginSettingsController(settings, saved: saved, carryFrom: old),
+          );
+        }
       }
     }
   }
@@ -289,6 +302,8 @@ class _PluginUnitViewState extends State<_PluginUnitView> {
         if (answer.granted) ?state.permissionOf(answer.slug),
     ];
     if (!await confirmCritical(context, allowed) || bloc.isClosed) return;
+    // It went on behind the question, and the page has said what was lost.
+    if (_draftDropped) return;
     bloc.add(
       PluginConsentSwitchedOn(
         shown: state.surface,
@@ -432,7 +447,7 @@ class _PluginUnitViewState extends State<_PluginUnitView> {
                   title: l10n.pluginDetailErrorTitle,
                   body: refusal == null
                       ? l10n.pluginListErrorBody
-                      : pluginRefusalCopy(l10n, refusal),
+                      : pluginRefusalCopyAt(l10n, refusal, widget.unit),
                   retryLabel: l10n.pluginRetry,
                   retrying: retrying,
                   retryProgressLabel: l10n.pluginDetailLoading,

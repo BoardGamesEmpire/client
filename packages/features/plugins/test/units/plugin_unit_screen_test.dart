@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:bge_test_support/widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:models/domain.dart';
 import 'package:network_interface/network_interface.dart';
@@ -458,6 +459,51 @@ void main() {
       expect(write.config, {'city': 'Essen'});
       expect(write.secrets, {'token': 'hunter2'});
       expect(settingsRow, findsOneWidget);
+    });
+
+    group('a setting with a default, and nothing stored,', () {
+      setUp(
+        () => server.settings = pluginSettings(
+          properties: {
+            'city': {'type': 'string', 'title': 'City', 'default': 'Bonn'},
+          },
+        ),
+      );
+
+      String shown(WidgetTester tester) =>
+          tester.widget<EditableText>(field('/city')).controller.text;
+
+      testWidgets('starts with it before the first switch-on', (tester) async {
+        await pumpScreen(tester);
+
+        expect(shown(tester), 'Bonn');
+        await press(tester, switchOn);
+        expect(remote.switchedOn.single!.config, {'city': 'Bonn'});
+      });
+
+      testWidgets('was cleared where the plugin has been on, and stays so', (
+        tester,
+      ) async {
+        server.lastActAt = DateTime.utc(2026, 12);
+        await pumpScreen(tester);
+
+        expect(shown(tester), isEmpty);
+        await press(tester, switchOn);
+        expect(remote.switchedOn.single!.config, isEmpty);
+      });
+
+      testWidgets('gives it up once a read says that it has been on, and '
+          'keeps what was typed', (tester) async {
+        await pumpScreen(tester);
+        server.lastActAt = DateTime.utc(2026, 12);
+
+        await leaveAndReturn(tester);
+        expect(shown(tester), isEmpty);
+
+        await tester.enterText(field('/city'), 'Essen');
+        await leaveAndReturn(tester);
+        expect(shown(tester), 'Essen');
+      });
     });
 
     testWidgets('a form its own checks refuse sends nothing, and asks '
@@ -1010,6 +1056,44 @@ void main() {
         );
       });
     }
+
+    testWidgets('what was lost is said once, when a critical permission is '
+        'confirmed after it', (tester) async {
+      server
+        ..settings = null
+        ..permissions = [
+          own('db', risk: RiskLevel.critical),
+          own('extra', required: false),
+        ];
+      await pumpScreen(tester);
+      await press(tester, choice('extra'));
+      remote.onSwitchOn = (_) async => throw unreachable();
+      await press(tester, switchOn);
+      await press(tester, inDialog('Allow'));
+      final read = Completer<void>();
+      remote
+        ..onFetchConsent = (() => read.future.then((_) => server.surface))
+        ..onFetchFeatures = (() =>
+            read.future.then((_) => server.unitFeatures));
+      await leaveAndReturn(tester);
+      await press(tester, switchOn);
+      switchedOnElsewhere();
+      server.settings = null;
+      read.complete();
+      await tester.pumpAndSettle();
+      final bloc = tester
+          .element(find.byKey(PluginUnitScreen.outcomeKey))
+          .read<PluginConsentBloc>();
+      final said = bloc.state as PluginConsentReady;
+      expect(
+        said.outcome,
+        const PluginConsentSwitchedUnsaved(unconfirmed: true),
+      );
+
+      await press(tester, inDialog('Allow'));
+
+      expect(bloc.state, said);
+    });
 
     testWidgets('once it has been on, the form starts again', (tester) async {
       await pumpScreen(tester);

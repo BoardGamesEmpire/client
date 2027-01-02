@@ -166,6 +166,23 @@ void main() {
     );
   });
 
+  for (final unit in const [PluginHouseholdUnit('hh'), PluginUserUnit()]) {
+    testWidgets('a default stays away from what $unit has emptied, as the '
+        'plugin is on there', (tester) async {
+      server = pluginSettings(
+        schema: const {
+          'type': 'object',
+          'properties': {
+            'url': {'type': 'string', 'default': 'https://example.com'},
+          },
+        },
+      );
+      await pumpScreen(tester, unit: unit);
+
+      expect(shown(tester, '/url'), isEmpty);
+    });
+  }
+
   testWidgets('a saved change that waits for a restart says of what', (
     tester,
   ) async {

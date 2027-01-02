@@ -33,6 +33,11 @@ abstract class PluginConsentStanding with _$PluginConsentStanding {
     /// kind [PluginConsentKind.riskRaised] holds the unit in review too, with
     /// [outstanding] empty.
     @Default(<PluginConsentEntry>[]) List<PluginConsentEntry> optionalOff,
+
+    /// When the unit last answered for the plugin as it is installed now.
+    /// Switching it on is an answer, so null is a household or a user that has
+    /// never had it on.
+    DateTime? lastActAt,
   }) = _PluginConsentStanding;
   const PluginConsentStanding._();
 

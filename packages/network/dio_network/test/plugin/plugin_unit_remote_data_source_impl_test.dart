@@ -932,7 +932,7 @@ void main() {
                   'reason': 'To send mail',
                 },
               ],
-              'lastActAt': null,
+              'lastActAt': '2026-12-01T10:00:00.000Z',
             },
             'features': [
               {
@@ -961,12 +961,12 @@ void main() {
 
         expect(
           features,
-          const PluginUnitFeatures(
+          PluginUnitFeatures(
             standing: PluginUnitStanding(
               state: PluginUnitState.reviewPending,
               dormancy: PluginDormancy.needsConfiguration,
               consent: PluginConsentStanding(
-                outstanding: [
+                outstanding: const [
                   PluginConsentEntry(
                     slug: 'game:read',
                     kind: PluginConsentKind.riskRaised,
@@ -976,7 +976,7 @@ void main() {
                     reason: 'To read games',
                   ),
                 ],
-                optionalOff: [
+                optionalOff: const [
                   PluginConsentEntry(
                     slug: 'mail:send',
                     kind: PluginConsentKind.unknown,
@@ -985,11 +985,12 @@ void main() {
                     reason: 'To send mail',
                   ),
                 ],
+                lastActAt: DateTime.utc(2026, 12, 1, 10),
               ),
             ),
             served: true,
             serverEnabled: true,
-            features: [
+            features: const [
               PluginFeatureState(
                 name: 'search',
                 displayName: 'Search',

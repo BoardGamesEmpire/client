@@ -321,6 +321,16 @@ void main() {
       const PluginSettingsUnusable(),
     ),
     (
+      'a plugin gone server-only',
+      _refused(PluginRefusalCode.unitScope),
+      const PluginSettingsUnusable(PluginRefusalCode.unitScope),
+    ),
+    (
+      'a plugin the server can no longer read',
+      _refused(PluginRefusalCode.manifestUnreadable),
+      const PluginSettingsUnusable(PluginRefusalCode.manifestUnreadable),
+    ),
+    (
       'settings gone from the version',
       _refused(PluginRefusalCode.settingsUndeclared),
       const PluginSettingsNone(),
