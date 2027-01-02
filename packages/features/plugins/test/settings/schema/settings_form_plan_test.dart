@@ -66,6 +66,12 @@ void main() {
           'additionalProperties': {'type': 'string'},
         }),
       ),
+      (
+        'a root whose unevaluated settings have a schema',
+        _object({}, {
+          'unevaluatedProperties': {'type': 'string'},
+        }),
+      ),
       ('properties that are no map', {'type': 'object', 'properties': 3}),
       (
         'a root with dependentSchemas',
@@ -148,6 +154,24 @@ void main() {
       }
     });
 
+    test('nor for unevaluated settings that additional ones leave none of', () {
+      for (final additional in [true, false]) {
+        final plan = _plan(
+          _object(
+            {
+              'a': {'type': 'string'},
+            },
+            {
+              'additionalProperties': additional,
+              'unevaluatedProperties': {'type': 'string'},
+            },
+          ),
+        );
+
+        expect(plan, isA<SettingsFields>(), reason: '$additional');
+      }
+    });
+
     test('nor for an open root with nothing in it, as with secrets only', () {
       final plan = _plan({'type': 'object'});
 
@@ -183,18 +207,20 @@ void main() {
       });
     }
 
-    test('with other settings of its own that have a schema', () {
-      expect(
-        _field({
-          'type': 'object',
-          'properties': {
-            'b': {'type': 'string'},
-          },
-          'additionalProperties': {'type': 'string'},
-        }),
-        isA<JsonSetting>(),
-      );
-    });
+    for (final keyword in ['additionalProperties', 'unevaluatedProperties']) {
+      test('with other settings of its own that have a schema: $keyword', () {
+        expect(
+          _field({
+            'type': 'object',
+            'properties': {
+              'b': {'type': 'string'},
+            },
+            keyword: {'type': 'string'},
+          }),
+          isA<JsonSetting>(),
+        );
+      });
+    }
 
     test('with more in it than it declares', () {
       for (final more in <Map<String, Object?>>[
@@ -537,6 +563,7 @@ void main() {
       'properties',
       'required',
       'additionalProperties',
+      'unevaluatedProperties',
       'title',
       'description',
       'enum',

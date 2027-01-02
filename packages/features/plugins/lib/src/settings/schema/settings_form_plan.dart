@@ -88,6 +88,9 @@ bool _isObject(Map<String, Object?> schema) => switch (schema['type']) {
 bool _isBeyondFields(Map<dynamic, dynamic> schema) =>
     _beyondFields.any(schema.containsKey) ||
     schema['additionalProperties'] is Map ||
+    // Additional settings, allowed or not, leave none unevaluated.
+    (schema['unevaluatedProperties'] is Map &&
+        !schema.containsKey('additionalProperties')) ||
     _hasSchemaDependency(schema['dependencies']);
 
 /// Whether the older `dependencies` holds more than lists of names.
