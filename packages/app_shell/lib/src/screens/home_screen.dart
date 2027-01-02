@@ -115,8 +115,10 @@ class _HomeScreenState extends State<HomeScreen> {
   /// The section that focus is inside, or was inside when it was last on
   /// anything. Null once focus is on a control outside every section.
   ///
-  /// Kept while focus is on nothing: a retry that gives way to a loading shelf
-  /// loses its focus before the answer takes the shelf away.
+  /// Kept while focus is on nothing: a section can take away the control that
+  /// had focus before it goes itself. A control that focus is on counts however
+  /// focus got there, so one the framework sent the lost focus back to keeps
+  /// it, as one the user moved to does.
   _Holder? _holder;
 
   String _status = '';
@@ -234,11 +236,19 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   /// The first control of the section [id] in reading order, or null when it
-  /// has none that can take focus. A heading that takes focus only when sent
-  /// there, and is no Tab stop, isn't one.
+  /// has none that can take focus, or has no height: a section can hide and
+  /// keep its controls built. A heading that takes focus only when sent there,
+  /// and is no Tab stop, isn't one.
+  ///
+  /// The height is the section's own, not [_drawn], which has yet to hear of
+  /// this frame when a section leaves the list.
   FocusNode? _firstControlIn(String id) {
+    final section = _nodeOf(id);
+    if (!nodeIsBuilt(section)) return null;
+    final box = section.context!.findRenderObject();
+    if (box is! RenderBox || box.size.height == 0) return null;
     final controls = [
-      for (final node in _nodeOf(id).traversalDescendants)
+      for (final node in section.traversalDescendants)
         if (node is! FocusScopeNode && nodeTakesFocus(node)) node,
     ];
     return ReadingOrderTraversalPolicy.sort(controls).firstOrNull;
@@ -246,7 +256,8 @@ class _HomeScreenState extends State<HomeScreen> {
 
   /// Says [message] above the content. A live region speaks only when its
   /// text changes, so the line is emptied for a frame first, and the same
-  /// message twice is said twice.
+  /// message twice is said twice. Focus moved during that frame doesn't stop
+  /// it: nothing else says that the section went.
   void _say(String message) {
     final token = ++_statusToken;
     setState(() => _status = '');

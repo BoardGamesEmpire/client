@@ -1223,6 +1223,30 @@ void main() {
       expect(find.text(statsGone), findsOneWidget);
     });
 
+    testWidgets('a section that is hidden with its control still there is '
+        'passed over', (tester) async {
+      await _pumpSections(
+        tester,
+        sections: [
+          ..._sectionsOf({_statsId: draws[_statsId]!}),
+          _named(
+            id: _newestId,
+            child: Offstage(
+              child: TextButton(onPressed: () {}, child: const Text('Kept')),
+            ),
+          ),
+          ..._sectionsOf({_toPlayId: draws[_toPlayId]!}),
+        ],
+      );
+      await _focusOn(tester, 'Stats A');
+
+      draws[_statsId]!.value = null;
+      await tester.pumpAndSettle();
+
+      _expectFocusOn(tester, 'To play A');
+      expect(find.text(statsGone), findsOneWidget);
+    });
+
     testWidgets('the only section, with focus, is taken out of the list: focus '
         'goes to Customize and the message is said', (tester) async {
       await pumpHome(tester, order: [_statsId]);
@@ -1270,12 +1294,28 @@ void main() {
       _expectFocusOn(tester, 'To play A');
     });
 
+    testWidgets('focus moved on in the frame before the message shows: it is '
+        'still said', (tester) async {
+      await pumpHome(tester);
+      await _focusOn(tester, 'Stats A');
+      draws[_statsId]!.value = null;
+      await tester.pump();
+      _expectFocusOn(tester, 'Newest A');
+      expect(find.byKey(HomeScreen.statusKey), findsNothing);
+
+      _nodeOf(tester, find.text('To play A')).requestFocus();
+      await tester.pumpAndSettle();
+
+      _expectFocusOn(tester, 'To play A');
+      expect(find.text(statsGone), findsOneWidget);
+    });
+
     testWidgets('focus lost to a loading state before the section goes still '
         'counts', (tester) async {
       await pumpHome(tester);
       await _focusOn(tester, 'Stats A');
 
-      // As a Retry does, whose shelf then loads.
+      // The control goes before its section does.
       draws[_statsId]!.value = const [];
       await tester.pumpAndSettle();
       expect(FocusManager.instance.primaryFocus, isA<FocusScopeNode>());
@@ -1286,6 +1326,24 @@ void main() {
 
       _expectFocusOn(tester, 'Newest A');
       expect(find.text(statsGone), findsOneWidget);
+    });
+
+    testWidgets('focus that went back to another section before the section '
+        'goes stays there, and nothing is said', (tester) async {
+      await pumpHome(tester);
+      await _focusOn(tester, 'Events A');
+      await _focusOn(tester, 'Stats A');
+
+      // The framework sends the lost focus back to where it was before.
+      draws[_statsId]!.value = const [];
+      await tester.pumpAndSettle();
+      _expectFocusOn(tester, 'Events A');
+
+      draws[_statsId]!.value = null;
+      await tester.pumpAndSettle();
+
+      _expectFocusOn(tester, 'Events A');
+      expect(find.byKey(HomeScreen.statusKey), findsNothing);
     });
 
     testWidgets('focus moved to the header first: the section goes, focus '
